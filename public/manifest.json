@@ -1,0 +1,17 @@
+{
+  "name": "Nauca",
+  "short_name": "Nauca",
+  "description": "Adaptacyjna aplikacja do nauki z fiszek z rundami, powtórkami, grą i trybem offline.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a092d",
+  "theme_color": "#0a092d",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
