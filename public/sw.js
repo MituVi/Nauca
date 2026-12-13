@@ -1,5 +1,5 @@
-const CACHE_NAME = 'nauca-cache-v1';
-const APP_SHELL = ['/', '/index.html', '/favicon.svg', '/manifest.json'];
+const CACHE_NAME = 'nauca-cache-v2';
+const APP_SHELL = ['./', './index.html', './favicon.svg', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

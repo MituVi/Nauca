@@ -871,7 +871,7 @@ export function App() {
         <header className="topbar">
           <div className="topbar-inner">
             <div className="brand">
-              <img src="/favicon.svg?v=3" alt="Nauca" style={{ width: 34, height: 34, borderRadius: 10 }} />
+              <img src="./icon-192.png" alt="Nauca" style={{ width: 34, height: 34, borderRadius: 10 }} />
               <span>{t(lang, 'appName')}</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1167,7 +1167,7 @@ export function App() {
               setDetailSetId(null);
             }}
           >
-            <img src="/favicon.svg?v=3" alt="Nauca" style={{ width: 34, height: 34, borderRadius: 10 }} />
+            <img src="./icon-192.png" alt="Nauca" style={{ width: 34, height: 34, borderRadius: 10 }} />
             <span>{t(lang, 'appName')}</span>
           </button>
 

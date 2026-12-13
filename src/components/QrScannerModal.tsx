@@ -100,7 +100,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             onClose();
           },
           () => {
-            setCameraError('Błąd połączenia P2P.');
+            setCameraError('P2P connection error.');
             setP2pWaiting(false);
           }
         );
@@ -113,7 +113,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         });
         setAnswerQrUrl(qr);
       } catch {
-        setCameraError('Nie udało się nawiązać połączenia WebRTC.');
+        setCameraError('WebRTC connection failed.');
         setP2pWaiting(false);
       }
       return;
@@ -163,7 +163,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
 
     const startCamera = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraError('Brak dostępu do kamery (wymagane HTTPS lub localhost). Użyj zdjęcia QR poniżej.');
+        setCameraError('Camera unavailable (requires HTTPS or localhost). Use image upload below.');
         return;
       }
       try {
@@ -201,7 +201,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         };
         animId = window.requestAnimationFrame(scanLoop);
       } catch {
-        setCameraError('Nie udało się uruchomić kamery. Możesz wgrać zdjęcie kodu QR poniżej.');
+        setCameraError('Could not start camera. You can upload a QR code image below.');
       }
     };
 
@@ -233,7 +233,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       if (code?.data) {
         handleDecodedString(code.data);
       } else {
-        setCameraError('Nie znaleziono kodu QR na wybranym zdjęciu.');
+        setCameraError('No QR code found in the selected image.');
       }
     };
     img.src = URL.createObjectURL(file);

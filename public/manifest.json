@@ -1,17 +1,30 @@
 {
   "name": "Nauca",
   "short_name": "Nauca",
-  "description": "Adaptacyjna aplikacja do nauki z fiszek z rundami, powtórkami, grą i trybem offline.",
-  "start_url": "/",
+  "description": "Adaptive flashcard learning web app with spaced repetition, match game, and offline PWA support.",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#0a092d",
   "theme_color": "#0a092d",
   "icons": [
     {
-      "src": "/favicon.svg",
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }
