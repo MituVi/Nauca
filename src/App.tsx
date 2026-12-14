@@ -104,6 +104,8 @@ import { ShareSetModal } from './components/ShareSetModal';
 import { ImportProfileSetsModal } from './components/ImportProfileSetsModal';
 import { QrScannerModal } from './components/QrScannerModal';
 import { SyncModal } from './components/SyncModal';
+import { P2pJoinModal } from './components/P2pJoinModal';
+import { extractP2pCode, normalizeP2pCode } from './utils/peerLink';
 import { t, UI_LANGUAGE_OPTIONS } from './i18n/translations';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -165,6 +167,7 @@ export function App() {
   const [pasteError, setPasteError] = useState('');
   const [qrScannerOpen, setQrScannerOpen] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [p2pJoinCode, setP2pJoinCode] = useState<string | null>(null);
 
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const dragDepthRef = useRef(0);
@@ -264,6 +267,21 @@ export function App() {
           // Ignore fetch errors
         }
         searchParams.delete('shareId');
+        const nextSearch = searchParams.toString();
+        window.history.replaceState(
+          null,
+          '',
+          window.location.pathname + (nextSearch ? `?${nextSearch}` : '') + window.location.hash
+        );
+      }
+
+      const p2pParam = searchParams.get('p2p');
+      if (p2pParam) {
+        const normalized = normalizeP2pCode(p2pParam);
+        if (normalized) {
+          setP2pJoinCode(normalized);
+        }
+        searchParams.delete('p2p');
         const nextSearch = searchParams.toString();
         window.history.replaceState(
           null,
@@ -846,6 +864,15 @@ export function App() {
     e.preventDefault();
     const raw = pasteCodeInput.trim();
     if (!raw) return;
+
+    const p2pCode = extractP2pCode(raw);
+    if (p2pCode) {
+      setPasteCodeInput('');
+      setPasteError('');
+      setPasteModalOpen(false);
+      setP2pJoinCode(p2pCode);
+      return;
+    }
 
     const shareIdMatch = raw.match(/[?&]shareId=([a-zA-Z0-9]+)/);
     if (shareIdMatch) {
@@ -1742,10 +1769,7 @@ export function App() {
             })
           );
         }}
-        onBuildSyncBundle={buildLocalSyncBundle}
-        onSyncBundleReceived={(remoteBundle) => {
-          handleMergeSyncBundle(remoteBundle);
-        }}
+        onP2pCode={(code) => setP2pJoinCode(code)}
       />
 
       <SyncModal
@@ -1756,6 +1780,26 @@ export function App() {
         onBuildLocalBundle={buildLocalSyncBundle}
         onMergeIncomingBundle={handleMergeSyncBundle}
         onEncryptedProfileBackupDetected={(raw) => processImportedJsonText(raw, false)}
+        onP2pCode={(code) => setP2pJoinCode(code)}
+      />
+
+      <P2pJoinModal
+        code={p2pJoinCode}
+        onClose={() => setP2pJoinCode(null)}
+        uiLanguage={lang}
+        onSetImported={(importedSet) => {
+          setSets((prev) => [importedSet, ...prev]);
+          setImportNotice(
+            t(lang, 'shareImportedBanner', {
+              title: importedSet.title,
+              count: importedSet.cards.length,
+            })
+          );
+        }}
+        onBuildSyncBundle={buildLocalSyncBundle}
+        onSyncBundleReceived={(remoteBundle) => {
+          handleMergeSyncBundle(remoteBundle);
+        }}
       />
 
       {pasteModalOpen && (
