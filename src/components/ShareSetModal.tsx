@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { FlashcardSet, UiLanguage } from '../types';
 import { copyTextReliable, downloadJsonFile, encodeSetForShare } from '../utils/storage';
-import { buildMultiQrFrames } from '../utils/qrTransfer';
+import { buildMultiQrFrames, buildMultiQrTextFrames } from '../utils/qrTransfer';
 import { createWebRtcSender, WebRtcSenderSession } from '../utils/webrtcShare';
 import { QrScannerModal } from './QrScannerModal';
 import { t } from '../i18n/translations';
@@ -69,6 +69,8 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
   const [p2pStatus, setP2pStatus] = useState<'idle' | 'waiting' | 'connected' | 'sent' | 'error'>('idle');
   const [p2pOfferQr, setP2pOfferQr] = useState<string>('');
   const [p2pOfferToken, setP2pOfferToken] = useState<string>('');
+  const [p2pOfferAnimated, setP2pOfferAnimated] = useState(false);
+  const [p2pOfferFrameIdx, setP2pOfferFrameIdx] = useState(0);
   const [p2pOfferCopied, setP2pOfferCopied] = useState(false);
   const [p2pAnswerScanOpen, setP2pAnswerScanOpen] = useState(false);
   const [p2pAnswerPaste, setP2pAnswerPaste] = useState('');
@@ -176,6 +178,8 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
       setP2pStatus('idle');
       setP2pOfferQr('');
       setP2pOfferToken('');
+      setP2pOfferAnimated(false);
+      setP2pOfferFrameIdx(0);
       setP2pOfferCopied(false);
       return;
     }
@@ -185,20 +189,13 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
     createWebRtcSender(set, (st) => {
       if (!cancelled) setP2pStatus(st);
     })
-      .then(async (session) => {
+      .then((session) => {
         if (cancelled) {
           session.close();
           return;
         }
         senderRef.current = session;
         setP2pOfferToken(session.offerToken);
-        const url = await QRCode.toDataURL(session.offerToken, {
-          errorCorrectionLevel: 'L',
-          width: 360,
-          margin: 3,
-          color: { dark: '#0a092d', light: '#ffffff' },
-        });
-        if (!cancelled) setP2pOfferQr(url);
       })
       .catch(() => {
         if (!cancelled) setP2pStatus('error');
@@ -210,6 +207,40 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
       senderRef.current = null;
     };
   }, [isOpen, tab, set]);
+
+  const p2pOfferFrames = useMemo(
+    () => (p2pOfferToken ? buildMultiQrTextFrames(p2pOfferToken, 105, 'NQRP') : []),
+    [p2pOfferToken]
+  );
+
+  useEffect(() => {
+    if (!isOpen || tab !== 'p2p' || !p2pOfferAnimated || p2pOfferFrames.length <= 1) return;
+    const id = window.setInterval(() => {
+      setP2pOfferFrameIdx((prev) => (prev + 1) % p2pOfferFrames.length);
+    }, 360);
+    return () => window.clearInterval(id);
+  }, [isOpen, tab, p2pOfferAnimated, p2pOfferFrames.length]);
+
+  useEffect(() => {
+    if (!isOpen || tab !== 'p2p' || !p2pOfferToken) return;
+    let cancelled = false;
+    const content = p2pOfferAnimated
+      ? p2pOfferFrames[p2pOfferFrameIdx % Math.max(1, p2pOfferFrames.length)] ?? p2pOfferToken
+      : p2pOfferToken;
+    QRCode.toDataURL(content, {
+      errorCorrectionLevel: 'L',
+      width: 360,
+      margin: 3,
+      color: { dark: '#0a092d', light: '#ffffff' },
+    })
+      .then((url) => {
+        if (!cancelled) setP2pOfferQr(url);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, tab, p2pOfferToken, p2pOfferAnimated, p2pOfferFrameIdx, p2pOfferFrames]);
 
   if (!isOpen || !set) return null;
 
@@ -419,6 +450,38 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
                         alt="WebRTC Offer QR"
                         style={{ width: '100%', height: 'auto', display: 'block', imageRendering: 'pixelated' }}
                       />
+                    </div>
+                  )}
+
+                  {p2pOfferFrames.length > 1 && (
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className={`btn ${!p2pOfferAnimated ? 'btn-primary' : 'btn-secondary'}`}
+                        style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                        onClick={() => setP2pOfferAnimated(false)}
+                      >
+                        {t(lang, 'p2pQrSingleMode')}
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn ${p2pOfferAnimated ? 'btn-primary' : 'btn-secondary'}`}
+                        style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                        onClick={() => {
+                          setP2pOfferFrameIdx(0);
+                          setP2pOfferAnimated(true);
+                        }}
+                      >
+                        {t(lang, 'p2pQrSmallAnimMode', { count: p2pOfferFrames.length })}
+                      </button>
+                      {p2pOfferAnimated && (
+                        <span className="badge">
+                          {t(lang, 'qrFrameLabel', {
+                            current: (p2pOfferFrameIdx % p2pOfferFrames.length) + 1,
+                            total: p2pOfferFrames.length,
+                          })}
+                        </span>
+                      )}
                     </div>
                   )}
 

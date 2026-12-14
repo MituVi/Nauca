@@ -322,6 +322,8 @@ const pl = {
   syncExportJsonBtn: 'Eksportuj postępy (JSON)',
   syncImportJsonBtn: 'Wczytaj i scal JSON',
   syncJsonInvalid: 'Wybrany plik nie jest prawidłowym plikiem synchronizacji lub kopii profilu.',
+  p2pQrSingleMode: 'Pojedynczy QR',
+  p2pQrSmallAnimMode: 'Małe kody QR ({count} kl.)',
 };
 
 type Dict = typeof pl;
@@ -636,6 +638,8 @@ const en: Dict = {
   syncExportJsonBtn: 'Export progress (JSON)',
   syncImportJsonBtn: 'Import & merge JSON',
   syncJsonInvalid: 'The selected file is not a valid sync or profile backup JSON.',
+  p2pQrSingleMode: 'Single QR',
+  p2pQrSmallAnimMode: 'Small QR codes ({count} fr.)',
 };
 
 const fr: Dict = {
@@ -948,6 +952,8 @@ const fr: Dict = {
   syncExportJsonBtn: 'Exporter progrès (JSON)',
   syncImportJsonBtn: 'Importer et fusionner JSON',
   syncJsonInvalid: 'Fichier de synchronisation ou de sauvegarde invalide.',
+  p2pQrSingleMode: 'QR unique',
+  p2pQrSmallAnimMode: 'Petits QR ({count} im.)',
 };
 
 const de: Dict = {
@@ -1260,6 +1266,8 @@ const de: Dict = {
   syncExportJsonBtn: 'Fortschritt exportieren (JSON)',
   syncImportJsonBtn: 'JSON importieren & zusammenführen',
   syncJsonInvalid: 'Die Datei ist kein gültiges Sync- oder Profil-Backup.',
+  p2pQrSingleMode: 'Einzelner QR',
+  p2pQrSmallAnimMode: 'Kleine QR-Codes ({count} Bilder)',
 };
 
 const es: Dict = {
@@ -1572,6 +1580,8 @@ const es: Dict = {
   syncExportJsonBtn: 'Exportar progreso (JSON)',
   syncImportJsonBtn: 'Importar y combinar JSON',
   syncJsonInvalid: 'El archivo no es una copia de sincronización o perfil válida.',
+  p2pQrSingleMode: 'QR único',
+  p2pQrSmallAnimMode: 'QR pequeños ({count} cuadros)',
 };
 
 const ko: Dict = {
@@ -1884,6 +1894,8 @@ const ko: Dict = {
   syncExportJsonBtn: '진도 내보내기 (JSON)',
   syncImportJsonBtn: 'JSON 가져오기 및 병합',
   syncJsonInvalid: '유효한 동기화 또는 프로필 백업 JSON 파일이 아닙니다.',
+  p2pQrSingleMode: '단일 QR',
+  p2pQrSmallAnimMode: '작은 QR 코드 ({count}프레임)',
 };
 
 const DICTIONARIES: Record<UiLanguage, Dict> = { pl, en, fr, de, es, ko };

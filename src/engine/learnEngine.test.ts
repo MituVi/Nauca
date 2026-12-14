@@ -14,7 +14,14 @@ import {
   parseImportedProfileOrSets,
   updateCardMemoryRecord,
 } from '../utils/storage';
-import { assembleQrChunks, buildMultiQrFrames, parseQrChunkFrame } from '../utils/qrTransfer';
+import {
+  assembleQrChunks,
+  assembleTextChunks,
+  buildMultiQrFrames,
+  buildMultiQrTextFrames,
+  parseMultiQrTextFrame,
+  parseQrChunkFrame,
+} from '../utils/qrTransfer';
 import {
   compactSdp,
   decodeSdpToken,
@@ -402,9 +409,23 @@ describe('speech, SRS memory & JSON import', () => {
     expect(expanded.sdp).toContain('192.168.1.25 54321 typ host');
 
     const syncToken = await encodeSdpToken(desc, 'offer', 'sync');
-    expect(syncToken.length).toBeLessThan(650);
+    expect(syncToken.length).toBeLessThan(400);
     expect(isWebRtcOfferToken(syncToken)).toBe(true);
     expect(isWebRtcSyncOfferToken(syncToken)).toBe(true);
+
+    const p2pFrames = buildMultiQrTextFrames(syncToken, 105, 'NQRP');
+    expect(p2pFrames.length).toBeGreaterThan(1);
+    const p2pMap = new Map<number, string>();
+    let p2pTotal = 0;
+    for (const f of p2pFrames) {
+      const parsed = parseMultiQrTextFrame(f, 'NQRP');
+      expect(parsed).not.toBeNull();
+      if (parsed) {
+        p2pTotal = parsed.total;
+        p2pMap.set(parsed.index, parsed.data);
+      }
+    }
+    expect(assembleTextChunks(p2pMap, p2pTotal)).toBe(syncToken);
 
     const decoded = await decodeSdpToken(syncToken);
     expect(decoded.purpose).toBe('sync');

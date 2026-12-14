@@ -31,6 +31,7 @@ import {
   WebRtcReceiverSession,
   WebRtcSenderSession,
 } from '../utils/webrtcShare';
+import { buildMultiQrTextFrames } from '../utils/qrTransfer';
 import { QrScannerModal } from './QrScannerModal';
 import { t } from '../i18n/translations';
 
@@ -64,6 +65,8 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   const [hostStatus, setHostStatus] = useState<'idle' | 'waiting' | 'connected' | 'synced' | 'error'>('idle');
   const [offerQrUrl, setOfferQrUrl] = useState('');
   const [offerToken, setOfferToken] = useState('');
+  const [offerAnimated, setOfferAnimated] = useState(false);
+  const [offerFrameIdx, setOfferFrameIdx] = useState(0);
   const [offerCopied, setOfferCopied] = useState(false);
   const [answerPaste, setAnswerPaste] = useState('');
   const [answerScanOpen, setAnswerScanOpen] = useState(false);
@@ -91,6 +94,8 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       setHostStatus('idle');
       setOfferQrUrl('');
       setOfferToken('');
+      setOfferAnimated(false);
+      setOfferFrameIdx(0);
       setAnswerPaste('');
       setOfferPaste('');
       setAnswerQrUrl('');
@@ -109,6 +114,8 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       setHostStatus('idle');
       setOfferQrUrl('');
       setOfferToken('');
+      setOfferAnimated(false);
+      setOfferFrameIdx(0);
       return;
     }
 
@@ -130,20 +137,13 @@ export const SyncModal: React.FC<SyncModalProps> = ({
         }
       }
     )
-      .then(async (session) => {
+      .then((session) => {
         if (cancelled) {
           session.close();
           return;
         }
         hostRef.current = session;
         setOfferToken(session.offerToken);
-        const url = await QRCode.toDataURL(session.offerToken, {
-          errorCorrectionLevel: 'L',
-          width: 360,
-          margin: 3,
-          color: { dark: '#0a092d', light: '#ffffff' },
-        });
-        if (!cancelled) setOfferQrUrl(url);
       })
       .catch(() => {
         if (!cancelled) setHostStatus('error');
@@ -155,6 +155,37 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       hostRef.current = null;
     };
   }, [isOpen, tab, role]);
+
+  const offerFrames = offerToken ? buildMultiQrTextFrames(offerToken, 105, 'NQRP') : [];
+
+  useEffect(() => {
+    if (!isOpen || tab !== 'p2p' || role !== 'host' || !offerAnimated || offerFrames.length <= 1) return;
+    const id = window.setInterval(() => {
+      setOfferFrameIdx((prev) => (prev + 1) % offerFrames.length);
+    }, 360);
+    return () => window.clearInterval(id);
+  }, [isOpen, tab, role, offerAnimated, offerFrames.length]);
+
+  useEffect(() => {
+    if (!isOpen || tab !== 'p2p' || role !== 'host' || !offerToken) return;
+    let cancelled = false;
+    const content = offerAnimated
+      ? offerFrames[offerFrameIdx % Math.max(1, offerFrames.length)] ?? offerToken
+      : offerToken;
+    QRCode.toDataURL(content, {
+      errorCorrectionLevel: 'L',
+      width: 360,
+      margin: 3,
+      color: { dark: '#0a092d', light: '#ffffff' },
+    })
+      .then((url) => {
+        if (!cancelled) setOfferQrUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, tab, role, offerToken, offerAnimated, offerFrameIdx]);
 
   if (!isOpen) return null;
   const lang = uiLanguage;
@@ -345,6 +376,38 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                         alt="Sync Offer QR"
                         style={{ width: '100%', height: 'auto', display: 'block', imageRendering: 'pixelated' }}
                       />
+                    </div>
+                  )}
+
+                  {offerFrames.length > 1 && (
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className={`btn ${!offerAnimated ? 'btn-primary' : 'btn-secondary'}`}
+                        style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                        onClick={() => setOfferAnimated(false)}
+                      >
+                        {t(lang, 'p2pQrSingleMode')}
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn ${offerAnimated ? 'btn-primary' : 'btn-secondary'}`}
+                        style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                        onClick={() => {
+                          setOfferFrameIdx(0);
+                          setOfferAnimated(true);
+                        }}
+                      >
+                        {t(lang, 'p2pQrSmallAnimMode', { count: offerFrames.length })}
+                      </button>
+                      {offerAnimated && (
+                        <span className="badge">
+                          {t(lang, 'qrFrameLabel', {
+                            current: (offerFrameIdx % offerFrames.length) + 1,
+                            total: offerFrames.length,
+                          })}
+                        </span>
+                      )}
                     </div>
                   )}
 

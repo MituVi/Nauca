@@ -66,11 +66,86 @@ interface CompactSdp {
   c: string[];
 }
 
+type CompactCandidateTuple =
+  | [string, string, number, string]
+  | [string, string, number, string, string, number];
+
+type UltraCompactSdpArray = [
+  1, // version 2 array format marker? Use 2!
+  'o' | 'a',
+  string, // ufrag
+  string, // pwd
+  string, // fp b64url (or hex)
+  'ap' | 'ac' | 'pa',
+  (CompactCandidateTuple | string)[],
+  string?, // mid (if != '0')
+  string?, // sctpPort (if != '5000')
+  string?, // maxMsgSize (if != '262144')
+  string?, // fpAlgo (if != 'sha-256')
+];
+
+function hexToBase64Url(hex: string): string {
+  if (hex.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hex)) return hex;
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return toBase64UrlBytes(bytes);
+}
+
+function base64UrlToHex(b64u: string): string {
+  if (/^[0-9a-fA-F]{40,}$/.test(b64u)) return b64u;
+  const bytes = fromBase64UrlBytes(b64u);
+  let hex = '';
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0').toUpperCase();
+  }
+  return hex;
+}
+
+function packCandidate(cand: string): CompactCandidateTuple | string {
+  const parts = cand.split(/\s+/);
+  if (parts.length < 8) return cand;
+  const transport = parts[2].toLowerCase();
+  const ip = parts[4];
+  const port = Number(parts[5]);
+  const typIdx = parts.indexOf('typ');
+  const typ = typIdx !== -1 ? parts[typIdx + 1].toLowerCase() : '';
+  if (!Number.isInteger(port) || (transport !== 'udp' && transport !== 'tcp')) return cand;
+  if (parts.includes('tcptype')) return cand;
+
+  const trShort = transport === 'udp' ? 'u' : 't';
+  const typShort =
+    typ === 'host' ? 'h' : typ === 'srflx' ? 's' : typ === 'relay' ? 'r' : typ === 'prflx' ? 'p' : '';
+  if (!typShort) return cand;
+
+  const raddrIdx = parts.indexOf('raddr');
+  const rportIdx = parts.indexOf('rport');
+  if (raddrIdx !== -1 && rportIdx !== -1 && parts[raddrIdx + 1] && parts[rportIdx + 1]) {
+    const rport = Number(parts[rportIdx + 1]);
+    if (Number.isInteger(rport)) {
+      return [trShort, ip, port, typShort, parts[raddrIdx + 1], rport];
+    }
+  }
+  return [trShort, ip, port, typShort];
+}
+
+function unpackCandidate(item: CompactCandidateTuple | string, idx: number): string {
+  if (typeof item === 'string') return item;
+  const [trShort, ip, port, typShort, raddr, rport] = item;
+  const transport = trShort === 't' ? 'tcp' : 'udp';
+  const typ =
+    typShort === 's' ? 'srflx' : typShort === 'r' ? 'relay' : typShort === 'p' ? 'prflx' : 'host';
+  const priority = typ === 'host' ? 2113937151 : typ === 'srflx' ? 1677729535 : 41885439;
+  const base = `${idx + 1} 1 ${transport} ${priority} ${ip} ${port} typ ${typ}`;
+  return raddr && rport ? `${base} raddr ${raddr} rport ${rport}` : base;
+}
+
 function stripCandidateNoise(cand: string): string {
   return cand.replace(/\s+(?:generation|ufrag|network-id|network-cost)\s+\S+/g, '').trim();
 }
 
-function prioritizeCandidates(rawCandidates: string[], maxCount = 6): string[] {
+function prioritizeCandidates(rawCandidates: string[], maxCount = 3): string[] {
   const seen = new Set<string>();
   const scored: { cand: string; score: number }[] = [];
 
@@ -162,7 +237,7 @@ export function compactSdp(desc: RTCSessionDescriptionInit): CompactSdp | null {
     p: pwd,
     f: fpHex,
     s: setup,
-    c: prioritizeCandidates(rawCandidates, 6),
+    c: prioritizeCandidates(rawCandidates, 3),
   };
   if (fpAlgo !== 'sha-256') out.fa = fpAlgo;
   if (mid !== '0') out.m = mid;
@@ -206,13 +281,56 @@ export function expandSdp(compact: CompactSdp): RTCSessionDescriptionInit {
 
 export type WebRtcPurpose = 'set' | 'sync';
 
+export function compactSdpToArray(compact: CompactSdp): UltraCompactSdpArray {
+  const arr: UltraCompactSdpArray = [
+    1,
+    compact.t,
+    compact.u,
+    compact.p,
+    hexToBase64Url(compact.f),
+    compact.s,
+    compact.c.map(packCandidate),
+  ];
+  if (compact.m || compact.sp || compact.ms || compact.fa) {
+    arr.push(compact.m);
+  }
+  if (compact.sp || compact.ms || compact.fa) {
+    arr.push(compact.sp);
+  }
+  if (compact.ms || compact.fa) {
+    arr.push(compact.ms);
+  }
+  if (compact.fa) {
+    arr.push(compact.fa);
+  }
+  return arr;
+}
+
+export function arrayToCompactSdp(arr: UltraCompactSdpArray): CompactSdp {
+  return {
+    v: 1,
+    t: arr[1],
+    u: arr[2],
+    p: arr[3],
+    f: base64UrlToHex(arr[4]),
+    s: arr[5],
+    c: arr[6].map((item, idx) => unpackCandidate(item, idx)),
+    m: arr[7] || undefined,
+    sp: arr[8] || undefined,
+    ms: arr[9] || undefined,
+    fa: arr[10] || undefined,
+  };
+}
+
 export async function encodeSdpToken(
   desc: RTCSessionDescriptionInit,
   role: 'offer' | 'answer',
   purpose: WebRtcPurpose = 'set'
 ): Promise<string> {
   const compact = compactSdp(desc);
-  const rawPayload = compact ? JSON.stringify(compact) : JSON.stringify(desc);
+  const rawPayload = compact
+    ? JSON.stringify(compactSdpToArray(compact))
+    : JSON.stringify(desc);
   const bytes = new TextEncoder().encode(rawPayload);
   const compressed = await deflateRaw(bytes);
 
@@ -254,8 +372,11 @@ export async function decodeSdpToken(rawToken: string): Promise<{
     jsonStr = fromBase64Url(body);
   }
 
-  const parsed = JSON.parse(jsonStr) as CompactSdp | RTCSessionDescriptionInit;
-  if ('v' in parsed && parsed.v === 1 && ('t' in parsed)) {
+  const parsed = JSON.parse(jsonStr) as CompactSdp | UltraCompactSdpArray | RTCSessionDescriptionInit;
+  if (Array.isArray(parsed) && parsed[0] === 1) {
+    return { desc: expandSdp(arrayToCompactSdp(parsed)), purpose };
+  }
+  if (!Array.isArray(parsed) && 'v' in parsed && parsed.v === 1 && ('t' in parsed)) {
     return { desc: expandSdp(parsed), purpose };
   }
   return { desc: parsed as RTCSessionDescriptionInit, purpose };

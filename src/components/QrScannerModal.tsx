@@ -3,7 +3,13 @@ import jsQR from 'jsqr';
 import QRCode from 'qrcode';
 import { Camera, Check, Copy, Image as ImageIcon, Keyboard, Wifi, X } from 'lucide-react';
 import { FlashcardSet, UiLanguage } from '../types';
-import { assembleQrChunks, parseQrChunkFrame } from '../utils/qrTransfer';
+import {
+  assembleQrChunks,
+  assembleTextChunks,
+  buildMultiQrTextFrames,
+  parseMultiQrTextFrame,
+  parseQrChunkFrame,
+} from '../utils/qrTransfer';
 import { copyTextReliable, decodeSetFromSharePayload, parseImportedJson } from '../utils/storage';
 import { NaucaSyncBundle } from '../utils/sync';
 import {
@@ -55,6 +61,8 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   const [chunkProgress, setChunkProgress] = useState<{ received: number; total: number } | null>(null);
   const [answerQrUrl, setAnswerQrUrl] = useState<string>('');
   const [answerToken, setAnswerToken] = useState<string>('');
+  const [answerAnimated, setAnswerAnimated] = useState(false);
+  const [answerFrameIdx, setAnswerFrameIdx] = useState(0);
   const [copiedAnswer, setCopiedAnswer] = useState(false);
   const [p2pWaiting, setP2pWaiting] = useState(false);
   const [manualText, setManualText] = useState('');
@@ -70,6 +78,33 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   const handleDecodedString = async (rawInput: string): Promise<boolean> => {
     const raw = rawInput.trim();
     if (!raw) return false;
+
+    // 0. Multi-part P2P QR frames (NQRP|...)
+    const p2pChunk = parseMultiQrTextFrame(raw, 'NQRP');
+    if (p2pChunk) {
+      if (chunksRef.current.transferId !== p2pChunk.transferId) {
+        chunksRef.current = {
+          transferId: p2pChunk.transferId,
+          total: p2pChunk.total,
+          map: new Map(),
+        };
+      }
+      if (!chunksRef.current.map.has(p2pChunk.index)) {
+        chunksRef.current.map.set(p2pChunk.index, p2pChunk.data);
+        setChunkProgress({
+          received: chunksRef.current.map.size,
+          total: p2pChunk.total,
+        });
+      }
+      if (chunksRef.current.map.size === p2pChunk.total) {
+        const assembled = assembleTextChunks(chunksRef.current.map, p2pChunk.total);
+        if (assembled) {
+          setChunkProgress(null);
+          return handleDecodedString(assembled);
+        }
+      }
+      return true;
+    }
 
     if (expectAnswerOnly) {
       if (isWebRtcAnswerToken(raw)) {
@@ -223,21 +258,70 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     return false;
   };
 
+  // Cycle animated Answer QR frames when enabled
+  const answerFrames = answerToken ? buildMultiQrTextFrames(answerToken, 105, 'NQRP') : [];
+  useEffect(() => {
+    if (!isOpen || !answerToken || !answerAnimated || answerFrames.length <= 1) return;
+    const id = window.setInterval(() => {
+      setAnswerFrameIdx((prev) => (prev + 1) % answerFrames.length);
+    }, 360);
+    return () => window.clearInterval(id);
+  }, [isOpen, answerToken, answerAnimated, answerFrames.length]);
+
+  useEffect(() => {
+    if (!isOpen || !answerToken) return;
+    let cancelled = false;
+    const content = answerAnimated
+      ? answerFrames[answerFrameIdx % Math.max(1, answerFrames.length)] ?? answerToken
+      : answerToken;
+    QRCode.toDataURL(content, {
+      errorCorrectionLevel: 'L',
+      width: 360,
+      margin: 3,
+      color: { dark: '#0a092d', light: '#ffffff' },
+    })
+      .then((url) => {
+        if (!cancelled) setAnswerQrUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, answerToken, answerAnimated, answerFrameIdx]);
+
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
     let animId = 0;
     let lastScanAt = 0;
+    let scanningFrame = false;
 
     setCameraError('');
     setChunkProgress(null);
     setAnswerQrUrl('');
     setAnswerToken('');
+    setAnswerAnimated(false);
+    setAnswerFrameIdx(0);
     setCopiedAnswer(false);
     setP2pWaiting(false);
     setManualText('');
     setManualError('');
     chunksRef.current = { transferId: '', total: 0, map: new Map() };
+
+    type BarcodeDetectorLike = {
+      detect: (source: ImageBitmapSource) => Promise<{ rawValue?: string }[]>;
+    };
+    let nativeDetector: BarcodeDetectorLike | null = null;
+    try {
+      const BD = (window as unknown as {
+        BarcodeDetector?: new (opts?: { formats?: string[] }) => BarcodeDetectorLike;
+      }).BarcodeDetector;
+      if (BD) {
+        nativeDetector = new BD({ formats: ['qr_code'] });
+      }
+    } catch {
+      nativeDetector = null;
+    }
 
     const startCamera = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -262,29 +346,65 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           await videoRef.current.play().catch(() => {});
         }
 
-        const scanLoop = (now: number) => {
+        const scanLoop = async (now: number) => {
           if (!active) return;
-          if (now - lastScanAt >= 100) {
+          if (!scanningFrame && now - lastScanAt >= 90) {
             lastScanAt = now;
             const video = videoRef.current;
             const canvas = canvasRef.current;
             if (video && canvas && video.readyState === video.HAVE_ENOUGH_DATA) {
-              canvas.width = video.videoWidth;
-              canvas.height = video.videoHeight;
-              const ctx = canvas.getContext('2d', { willReadFrequently: true });
-              if (ctx) {
-                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-                const code = jsQR(imgData.data, imgData.width, imgData.height, {
-                  inversionAttempts: 'attemptBoth',
-                });
-                if (code?.data) {
-                  handleDecodedString(code.data);
+              scanningFrame = true;
+              try {
+                let decodedText: string | null = null;
+
+                if (nativeDetector) {
+                  try {
+                    const barcodes = await nativeDetector.detect(video);
+                    const hit = barcodes.find((b) => b.rawValue);
+                    if (hit?.rawValue) decodedText = hit.rawValue;
+                  } catch {
+                    nativeDetector = null;
+                  }
                 }
+
+                if (!decodedText && active) {
+                  canvas.width = video.videoWidth;
+                  canvas.height = video.videoHeight;
+                  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                  if (ctx) {
+                    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                    const code = jsQR(imgData.data, imgData.width, imgData.height, {
+                      inversionAttempts: 'attemptBoth',
+                    });
+                    if (code?.data) {
+                      decodedText = code.data;
+                    } else if (canvas.width > 480 && canvas.height > 480) {
+                      // Center crop pass helps jsQR decode dense QR codes in the middle of the frame
+                      const cropW = Math.round(canvas.width * 0.65);
+                      const cropH = Math.round(canvas.height * 0.65);
+                      const cropX = Math.round((canvas.width - cropW) / 2);
+                      const cropY = Math.round((canvas.height - cropH) / 2);
+                      const cropData = ctx.getImageData(cropX, cropY, cropW, cropH);
+                      const cropCode = jsQR(cropData.data, cropData.width, cropData.height, {
+                        inversionAttempts: 'attemptBoth',
+                      });
+                      if (cropCode?.data) decodedText = cropCode.data;
+                    }
+                  }
+                }
+
+                if (decodedText && active) {
+                  await handleDecodedString(decodedText);
+                }
+              } finally {
+                scanningFrame = false;
               }
             }
           }
-          animId = window.requestAnimationFrame(scanLoop);
+          if (active) {
+            animId = window.requestAnimationFrame(scanLoop);
+          }
         };
         animId = window.requestAnimationFrame(scanLoop);
       } catch {
@@ -372,6 +492,37 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                   style={{ width: '100%', height: 'auto', display: 'block', imageRendering: 'pixelated' }}
                 />
               </div>
+              {answerFrames.length > 1 && (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className={`btn ${!answerAnimated ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                    onClick={() => setAnswerAnimated(false)}
+                  >
+                    {t(lang, 'p2pQrSingleMode')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn ${answerAnimated ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                    onClick={() => {
+                      setAnswerFrameIdx(0);
+                      setAnswerAnimated(true);
+                    }}
+                  >
+                    {t(lang, 'p2pQrSmallAnimMode', { count: answerFrames.length })}
+                  </button>
+                  {answerAnimated && (
+                    <span className="badge">
+                      {t(lang, 'qrFrameLabel', {
+                        current: (answerFrameIdx % answerFrames.length) + 1,
+                        total: answerFrames.length,
+                      })}
+                    </span>
+                  )}
+                </div>
+              )}
               {answerToken && (
                 <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
