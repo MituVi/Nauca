@@ -949,6 +949,16 @@ button {
     font-size: 0.8rem;
   }
 
+  .modal-body .mode-tabs {
+    order: 0;
+    flex-shrink: 0;
+  }
+
+  .modal-body .mode-tab {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
   .main-container {
     padding: 10px 10px 24px;
   }

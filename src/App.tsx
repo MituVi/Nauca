@@ -369,7 +369,7 @@ export function App() {
 
   const buildLocalSyncBundle = (): NaucaSyncBundle => {
     const localSessions = collectSavedSessionsForProfile(activeProfile.id, sets);
-    return buildSyncBundle(activeProfile, sets, memory, localSessions);
+    return buildSyncBundle(activeProfile, sets, memory, localSessions, options);
   };
 
   const handleMergeSyncBundle = (incoming: NaucaSyncBundle): SyncMergeSummary => {
@@ -380,8 +380,20 @@ export function App() {
     );
     setSets(merged.sets);
     setMemory(merged.memory);
+    if (merged.options) {
+      setOptions(merged.options);
+    }
     setProfiles((prev) =>
-      prev.map((p) => (p.id === activeProfile.id ? { ...p, stats: merged.stats } : p))
+      prev.map((p) =>
+        p.id === activeProfile.id
+          ? {
+              ...p,
+              stats: merged.stats,
+              optionsUpdatedAt: merged.optionsUpdatedAt ?? p.optionsUpdatedAt,
+              dailyGoalUpdatedAt: merged.dailyGoalUpdatedAt ?? p.dailyGoalUpdatedAt,
+            }
+          : p
+      )
     );
     applyMergedSessions(activeProfile.id, merged.sessions);
     setImportNotice(
@@ -740,7 +752,15 @@ export function App() {
     JSON.stringify(a.taskOrder) !== JSON.stringify(b.taskOrder) ||
     JSON.stringify(a.enabledTasks) !== JSON.stringify(b.enabledTasks);
 
+  const touchOptionsTimestamp = () => {
+    const now = Date.now();
+    setProfiles((prev) =>
+      prev.map((p) => (p.id === activeProfile.id ? { ...p, optionsUpdatedAt: now } : p))
+    );
+  };
+
   const handleOptionsChange = (nextOptions: StudyOptions) => {
+    touchOptionsTimestamp();
     // Always sync global UI appearance (theme, accentColor, uiLanguage)
     const nextGlobal: StudyOptions = {
       ...(contextSet?.customOptions ? options : nextOptions),
@@ -758,8 +778,11 @@ export function App() {
         theme: nextOptions.theme,
         accentColor: nextOptions.accentColor,
       }));
+      const now = Date.now();
       setSets((prev) =>
-        prev.map((s) => (s.id === contextSet.id ? { ...s, customOptions: nextOptions } : s))
+        prev.map((s) =>
+          s.id === contextSet.id ? { ...s, customOptions: nextOptions, updatedAt: now } : s
+        )
       );
     }
 
@@ -1082,7 +1105,10 @@ export function App() {
           set={activeSet}
           options={effOpts}
           profile={activeProfile}
-          onToggleSound={() => setOptions((o) => ({ ...o, soundEffects: !o.soundEffects }))}
+          onToggleSound={() => {
+            touchOptionsTimestamp();
+            setOptions((o) => ({ ...o, soundEffects: !o.soundEffects }));
+          }}
           onBackToLibrary={() => {
             setActiveSetId(null);
             setActiveMode('learn');
@@ -1159,7 +1185,10 @@ export function App() {
           onChangeMode={(mode) => startStudy(activeSet, mode, undefined, true)}
           onToggleStar={(cardId) => handleToggleStar(activeSet.id, cardId)}
           onOpenOptions={() => setOptionsOpen(true)}
-          onToggleSound={() => setOptions((o) => ({ ...o, soundEffects: !o.soundEffects }))}
+          onToggleSound={() => {
+            touchOptionsTimestamp();
+            setOptions((o) => ({ ...o, soundEffects: !o.soundEffects }));
+          }}
           onRestart={(starredOnlyOverride) => {
             const nextOpts =
               starredOnlyOverride !== undefined
@@ -1304,9 +1333,10 @@ export function App() {
               type="button"
               className="btn-icon"
               title={options.theme === 'dark' ? t(lang, 'themeLight') : t(lang, 'themeDark')}
-              onClick={() =>
-                setOptions((o) => ({ ...o, theme: o.theme === 'dark' ? 'light' : 'dark' }))
-              }
+              onClick={() => {
+                touchOptionsTimestamp();
+                setOptions((o) => ({ ...o, theme: o.theme === 'dark' ? 'light' : 'dark' }));
+              }}
             >
               {options.theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
             </button>
@@ -1316,9 +1346,10 @@ export function App() {
               style={{ width: 64, padding: '6px 6px' }}
               value={lang}
               aria-label={t(lang, 'uiLanguageLabel')}
-              onChange={(e) =>
-                setOptions((o) => ({ ...o, uiLanguage: e.target.value as UiLanguage }))
-              }
+              onChange={(e) => {
+                touchOptionsTimestamp();
+                setOptions((o) => ({ ...o, uiLanguage: e.target.value as UiLanguage }));
+              }}
             >
               {UI_LANGUAGE_OPTIONS.map((item) => (
                 <option key={item.code} value={item.code}>
@@ -1419,10 +1450,15 @@ export function App() {
                   value={dailyGoal}
                   onChange={(e) => {
                     const nextGoal = Number(e.target.value);
+                    const now = Date.now();
                     setProfiles((prev) =>
                       prev.map((p) =>
                         p.id === activeProfile.id
-                          ? { ...p, stats: { ...p.stats, dailyGoal: nextGoal } }
+                          ? {
+                              ...p,
+                              dailyGoalUpdatedAt: now,
+                              stats: { ...p.stats, dailyGoal: nextGoal },
+                            }
                           : p
                       )
                     );

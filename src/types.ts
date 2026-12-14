@@ -156,6 +156,8 @@ export interface UserProfile {
   avatarColor: string;
   createdAt: number;
   stats: UserStats;
+  optionsUpdatedAt?: number;
+  dailyGoalUpdatedAt?: number;
   hasPassword?: boolean;
   passwordSalt?: string;
   passwordVerifier?: string;

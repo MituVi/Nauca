@@ -3,6 +3,7 @@ import {
   Flashcard,
   FlashcardSet,
   StudyMode,
+  StudyOptions,
   StudySession,
   UserProfile,
   UserStats,
@@ -22,6 +23,9 @@ export interface NaucaSyncBundle {
   sets: FlashcardSet[];
   memory: Record<string, CardMemory>;
   sessions: StudySession[];
+  options?: StudyOptions;
+  optionsUpdatedAt?: number;
+  dailyGoalUpdatedAt?: number;
 }
 
 export interface SyncMergeSummary {
@@ -37,6 +41,9 @@ export interface SyncMergeResult {
   memory: Record<string, CardMemory>;
   stats: UserStats;
   sessions: StudySession[];
+  options?: StudyOptions;
+  optionsUpdatedAt?: number;
+  dailyGoalUpdatedAt?: number;
   summary: SyncMergeSummary;
 }
 
@@ -73,7 +80,8 @@ export function buildSyncBundle(
   profile: UserProfile,
   sets: FlashcardSet[],
   memory: Record<string, CardMemory>,
-  sessions: StudySession[]
+  sessions: StudySession[],
+  options?: StudyOptions
 ): NaucaSyncBundle {
   return {
     format: 'nauca-sync-v1',
@@ -87,15 +95,19 @@ export function buildSyncBundle(
     sets,
     memory,
     sessions,
+    options,
+    optionsUpdatedAt: profile.optionsUpdatedAt,
+    dailyGoalUpdatedAt: profile.dailyGoalUpdatedAt,
   };
 }
 
 export function profileBackupToSyncBundle(
   backup: NaucaProfileBackup,
-  decrypted?: { sets: FlashcardSet[]; memory: Record<string, CardMemory> }
+  decrypted?: { sets: FlashcardSet[]; memory: Record<string, CardMemory>; options?: StudyOptions }
 ): NaucaSyncBundle | null {
   const sets = decrypted?.sets ?? backup.sets;
   const memory = decrypted?.memory ?? backup.memory ?? {};
+  const options = decrypted?.options ?? backup.options;
   if (!Array.isArray(sets)) return null;
 
   return {
@@ -114,6 +126,8 @@ export function profileBackupToSyncBundle(
     sets,
     memory,
     sessions: [],
+    options,
+    optionsUpdatedAt: backup.exportedAt ? Date.parse(backup.exportedAt) || undefined : undefined,
   };
 }
 
@@ -378,15 +392,28 @@ export function mergeSyncBundle(
     mergedBestTimes[targetSetId] = prev ? Math.min(prev, bestMs) : bestMs;
   }
 
+  const localGoalTs = local.profile.dailyGoalUpdatedAt ?? 0;
+  const incomingGoalTs = incoming.dailyGoalUpdatedAt ?? 0;
+  const takeIncomingGoal =
+    Boolean(incoming.stats?.dailyGoal) && incomingGoalTs > localGoalTs;
+
   const mergedStats: UserStats = {
     totalAnswered: Math.max(local.profile.stats.totalAnswered, incoming.stats?.totalAnswered ?? 0),
     totalCorrect: Math.max(local.profile.stats.totalCorrect, incoming.stats?.totalCorrect ?? 0),
     totalTimeMs: Math.max(local.profile.stats.totalTimeMs, incoming.stats?.totalTimeMs ?? 0),
     setsCompleted: Math.max(local.profile.stats.setsCompleted, incoming.stats?.setsCompleted ?? 0),
     bestMatchTimesMs: mergedBestTimes,
-    dailyGoal: local.profile.stats.dailyGoal || incoming.stats?.dailyGoal || 15,
+    dailyGoal: takeIncomingGoal
+      ? incoming.stats.dailyGoal
+      : local.profile.stats.dailyGoal || incoming.stats?.dailyGoal || 15,
     activityByDate: mergedActivity,
   };
+  const dailyGoalUpdatedAt = Math.max(localGoalTs, incomingGoalTs) || undefined;
+
+  const localOptsTs = local.profile.optionsUpdatedAt ?? 0;
+  const incomingOptsTs = incoming.optionsUpdatedAt ?? 0;
+  const takeIncomingOptions = Boolean(incoming.options) && incomingOptsTs > localOptsTs;
+  const optionsUpdatedAt = Math.max(localOptsTs, incomingOptsTs) || undefined;
 
   // Merge active StudySessions by latest savedAt
   const sessionByKey = new Map<string, StudySession>();
@@ -411,6 +438,9 @@ export function mergeSyncBundle(
     memory: mergedMemory,
     stats: mergedStats,
     sessions: Array.from(sessionByKey.values()),
+    options: takeIncomingOptions ? incoming.options : undefined,
+    optionsUpdatedAt,
+    dailyGoalUpdatedAt,
     summary,
   };
 }
