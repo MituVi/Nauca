@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import QRCode from 'qrcode';
 import {
   Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   Mail,
@@ -18,7 +19,11 @@ import {
 } from 'lucide-react';
 import { FlashcardSet, UiLanguage } from '../types';
 import { copyTextReliable, downloadJsonFile, encodeSetForShare } from '../utils/storage';
-import { buildMultiQrFrames, buildMultiQrTextFrames } from '../utils/qrTransfer';
+import {
+  buildMultiQrFrames,
+  buildMultiQrTextFrames,
+  renderCrispQrDataUrl,
+} from '../utils/qrTransfer';
 import { createWebRtcSender, WebRtcSenderSession } from '../utils/webrtcShare';
 import { QrScannerModal } from './QrScannerModal';
 import { t } from '../i18n/translations';
@@ -67,9 +72,9 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
   // WebRTC P2P state
   const senderRef = useRef<WebRtcSenderSession | null>(null);
   const [p2pStatus, setP2pStatus] = useState<'idle' | 'waiting' | 'connected' | 'sent' | 'error'>('idle');
-  const [p2pOfferQr, setP2pOfferQr] = useState<string>('');
   const [p2pOfferToken, setP2pOfferToken] = useState<string>('');
-  const [p2pOfferAnimated, setP2pOfferAnimated] = useState(false);
+  const [p2pOfferAnimated, setP2pOfferAnimated] = useState(true);
+  const [p2pOfferPlaying, setP2pOfferPlaying] = useState(true);
   const [p2pOfferFrameIdx, setP2pOfferFrameIdx] = useState(0);
   const [p2pOfferCopied, setP2pOfferCopied] = useState(false);
   const [p2pAnswerScanOpen, setP2pAnswerScanOpen] = useState(false);
@@ -126,7 +131,7 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
     if (!isOpen || tab !== 'qr' || !useAnimatedQr || !animPlaying || multiQrFrames.length <= 1) return;
     const id = window.setInterval(() => {
       setFrameIdx((prev) => (prev + 1) % multiQrFrames.length);
-    }, 340);
+    }, 650);
     return () => window.clearInterval(id);
   }, [isOpen, tab, useAnimatedQr, animPlaying, multiQrFrames.length]);
 
@@ -143,31 +148,14 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
 
   useEffect(() => {
     if (!isOpen || !set || tab !== 'qr') return;
-    let cancelled = false;
-    setQrError('');
-
-    QRCode.toDataURL(activeQrContent, {
-      errorCorrectionLevel: useAnimatedQr ? 'M' : 'L',
-      width: 340,
-      margin: 3,
-      color: { dark: '#0a092d', light: '#ffffff' },
-    })
-      .then((url) => {
-        if (!cancelled) {
-          setQrDataUrl(url);
-          setQrError('');
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setQrDataUrl('');
-          setQrError(t(uiLanguage, 'shareQrError'));
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
+    try {
+      const url = renderCrispQrDataUrl(activeQrContent, 340, useAnimatedQr ? 'M' : 'L');
+      setQrDataUrl(url);
+      setQrError('');
+    } catch {
+      setQrDataUrl('');
+      setQrError(t(uiLanguage, 'shareQrError'));
+    }
   }, [isOpen, tab, activeQrContent, useAnimatedQr, set, uiLanguage]);
 
   // Start WebRTC sender when P2P tab is selected
@@ -176,9 +164,9 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
       senderRef.current?.close();
       senderRef.current = null;
       setP2pStatus('idle');
-      setP2pOfferQr('');
       setP2pOfferToken('');
-      setP2pOfferAnimated(false);
+      setP2pOfferAnimated(true);
+      setP2pOfferPlaying(true);
       setP2pOfferFrameIdx(0);
       setP2pOfferCopied(false);
       return;
@@ -209,37 +197,37 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
   }, [isOpen, tab, set]);
 
   const p2pOfferFrames = useMemo(
-    () => (p2pOfferToken ? buildMultiQrTextFrames(p2pOfferToken, 105, 'NQRP') : []),
+    () => (p2pOfferToken ? buildMultiQrTextFrames(p2pOfferToken, 64, 'N4P') : []),
     [p2pOfferToken]
   );
 
   useEffect(() => {
-    if (!isOpen || tab !== 'p2p' || !p2pOfferAnimated || p2pOfferFrames.length <= 1) return;
+    if (
+      !isOpen ||
+      tab !== 'p2p' ||
+      !p2pOfferAnimated ||
+      !p2pOfferPlaying ||
+      p2pOfferFrames.length <= 1
+    ) {
+      return;
+    }
     const id = window.setInterval(() => {
       setP2pOfferFrameIdx((prev) => (prev + 1) % p2pOfferFrames.length);
-    }, 360);
+    }, 650);
     return () => window.clearInterval(id);
-  }, [isOpen, tab, p2pOfferAnimated, p2pOfferFrames.length]);
+  }, [isOpen, tab, p2pOfferAnimated, p2pOfferPlaying, p2pOfferFrames.length]);
 
-  useEffect(() => {
-    if (!isOpen || tab !== 'p2p' || !p2pOfferToken) return;
-    let cancelled = false;
-    const content = p2pOfferAnimated
-      ? p2pOfferFrames[p2pOfferFrameIdx % Math.max(1, p2pOfferFrames.length)] ?? p2pOfferToken
+  const p2pOfferQr = useMemo(() => {
+    if (!isOpen || tab !== 'p2p' || !p2pOfferToken) return '';
+    const useMulti = p2pOfferAnimated && p2pOfferFrames.length > 1;
+    const content = useMulti
+      ? p2pOfferFrames[p2pOfferFrameIdx % p2pOfferFrames.length] ?? p2pOfferToken
       : p2pOfferToken;
-    QRCode.toDataURL(content, {
-      errorCorrectionLevel: 'L',
-      width: 360,
-      margin: 3,
-      color: { dark: '#0a092d', light: '#ffffff' },
-    })
-      .then((url) => {
-        if (!cancelled) setP2pOfferQr(url);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+    try {
+      return renderCrispQrDataUrl(content, 340, useMulti ? 'M' : 'L');
+    } catch {
+      return '';
+    }
   }, [isOpen, tab, p2pOfferToken, p2pOfferAnimated, p2pOfferFrameIdx, p2pOfferFrames]);
 
   if (!isOpen || !set) return null;
@@ -454,15 +442,7 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
                   )}
 
                   {p2pOfferFrames.length > 1 && (
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
-                      <button
-                        type="button"
-                        className={`btn ${!p2pOfferAnimated ? 'btn-primary' : 'btn-secondary'}`}
-                        style={{ padding: '5px 10px', fontSize: '0.78rem' }}
-                        onClick={() => setP2pOfferAnimated(false)}
-                      >
-                        {t(lang, 'p2pQrSingleMode')}
-                      </button>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
                       <button
                         type="button"
                         className={`btn ${p2pOfferAnimated ? 'btn-primary' : 'btn-secondary'}`}
@@ -474,13 +454,53 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
                       >
                         {t(lang, 'p2pQrSmallAnimMode', { count: p2pOfferFrames.length })}
                       </button>
+                      <button
+                        type="button"
+                        className={`btn ${!p2pOfferAnimated ? 'btn-primary' : 'btn-secondary'}`}
+                        style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                        onClick={() => setP2pOfferAnimated(false)}
+                      >
+                        {t(lang, 'p2pQrSingleMode')}
+                      </button>
                       {p2pOfferAnimated && (
-                        <span className="badge">
-                          {t(lang, 'qrFrameLabel', {
-                            current: (p2pOfferFrameIdx % p2pOfferFrames.length) + 1,
-                            total: p2pOfferFrames.length,
-                          })}
-                        </span>
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ padding: '5px 8px' }}
+                            onClick={() => {
+                              setP2pOfferPlaying(false);
+                              setP2pOfferFrameIdx((p) => (p - 1 + p2pOfferFrames.length) % p2pOfferFrames.length);
+                            }}
+                          >
+                            <ChevronLeft size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ padding: '5px 8px' }}
+                            onClick={() => setP2pOfferPlaying((p) => !p)}
+                          >
+                            {p2pOfferPlaying ? <Pause size={14} /> : <Play size={14} />}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ padding: '5px 8px' }}
+                            onClick={() => {
+                              setP2pOfferPlaying(false);
+                              setP2pOfferFrameIdx((p) => (p + 1) % p2pOfferFrames.length);
+                            }}
+                          >
+                            <ChevronRight size={14} />
+                          </button>
+                          <span className="badge">
+                            {t(lang, 'qrFrameLabel', {
+                              current: (p2pOfferFrameIdx % p2pOfferFrames.length) + 1,
+                              total: p2pOfferFrames.length,
+                            })}
+                          </span>
+                        </>
                       )}
                     </div>
                   )}

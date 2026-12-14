@@ -1,4 +1,5 @@
 import { FlashcardSet } from '../types';
+import { decodeBase44, encodeBase44 } from './qrTransfer';
 import { NaucaSyncBundle } from './sync';
 
 function toBase64UrlBytes(bytes: Uint8Array): string {
@@ -342,7 +343,7 @@ export async function encodeSdpToken(
       : 'NRTC_A';
 
   if (compressed && compressed.length < bytes.length) {
-    return `${prefixBase}Z|${toBase64UrlBytes(compressed)}`;
+    return `${prefixBase}4:${encodeBase44(compressed)}`;
   }
   if (compact) {
     return `${prefixBase}C|${toBase64Url(rawPayload)}`;
@@ -355,14 +356,20 @@ export async function decodeSdpToken(rawToken: string): Promise<{
   purpose: WebRtcPurpose;
 }> {
   const trimmed = rawToken.trim();
-  const pipeIdx = trimmed.indexOf('|');
-  const prefix = pipeIdx !== -1 ? trimmed.slice(0, pipeIdx) : '';
-  const body = pipeIdx !== -1 ? trimmed.slice(pipeIdx + 1) : trimmed;
+  const sepIdx = trimmed.search(/[|:]/);
+  const prefix = sepIdx !== -1 ? trimmed.slice(0, sepIdx) : '';
+  const body = sepIdx !== -1 ? trimmed.slice(sepIdx + 1) : trimmed;
 
   const purpose: WebRtcPurpose = prefix.startsWith('NRTC_SO') ? 'sync' : 'set';
 
   let jsonStr: string;
-  if (prefix.endsWith('Z')) {
+  if (prefix.endsWith('4')) {
+    const inflated = await inflateRaw(decodeBase44(body));
+    if (!inflated) {
+      throw new Error('Could not decompress WebRTC token');
+    }
+    jsonStr = new TextDecoder().decode(inflated);
+  } else if (prefix.endsWith('Z')) {
     const inflated = await inflateRaw(fromBase64UrlBytes(body));
     if (!inflated) {
       throw new Error('Could not decompress WebRTC token');
@@ -388,9 +395,11 @@ export function isWebRtcOfferToken(raw: string): boolean {
     t.startsWith('NRTC_O|') ||
     t.startsWith('NRTC_OC|') ||
     t.startsWith('NRTC_OZ|') ||
+    t.startsWith('NRTC_O4:') ||
     t.startsWith('NRTC_SO|') ||
     t.startsWith('NRTC_SOC|') ||
-    t.startsWith('NRTC_SOZ|')
+    t.startsWith('NRTC_SOZ|') ||
+    t.startsWith('NRTC_SO4:')
   );
 }
 
@@ -399,13 +408,19 @@ export function isWebRtcSyncOfferToken(raw: string): boolean {
   return (
     t.startsWith('NRTC_SO|') ||
     t.startsWith('NRTC_SOC|') ||
-    t.startsWith('NRTC_SOZ|')
+    t.startsWith('NRTC_SOZ|') ||
+    t.startsWith('NRTC_SO4:')
   );
 }
 
 export function isWebRtcAnswerToken(raw: string): boolean {
   const t = raw.trim();
-  return t.startsWith('NRTC_A|') || t.startsWith('NRTC_AC|') || t.startsWith('NRTC_AZ|');
+  return (
+    t.startsWith('NRTC_A|') ||
+    t.startsWith('NRTC_AC|') ||
+    t.startsWith('NRTC_AZ|') ||
+    t.startsWith('NRTC_A4:')
+  );
 }
 
 function waitForIceGathering(pc: RTCPeerConnection, timeoutMs = 1500): Promise<void> {

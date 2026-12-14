@@ -1,12 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
-import QRCode from 'qrcode';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   FileJson,
+  Pause,
+  Play,
   QrCode,
   RefreshCw,
   Upload,
@@ -31,7 +34,7 @@ import {
   WebRtcReceiverSession,
   WebRtcSenderSession,
 } from '../utils/webrtcShare';
-import { buildMultiQrTextFrames } from '../utils/qrTransfer';
+import { buildMultiQrTextFrames, renderCrispQrDataUrl } from '../utils/qrTransfer';
 import { QrScannerModal } from './QrScannerModal';
 import { t } from '../i18n/translations';
 
@@ -63,9 +66,9 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   // Host (Initiator) state
   const hostRef = useRef<WebRtcSenderSession | null>(null);
   const [hostStatus, setHostStatus] = useState<'idle' | 'waiting' | 'connected' | 'synced' | 'error'>('idle');
-  const [offerQrUrl, setOfferQrUrl] = useState('');
   const [offerToken, setOfferToken] = useState('');
-  const [offerAnimated, setOfferAnimated] = useState(false);
+  const [offerAnimated, setOfferAnimated] = useState(true);
+  const [offerPlaying, setOfferPlaying] = useState(true);
   const [offerFrameIdx, setOfferFrameIdx] = useState(0);
   const [offerCopied, setOfferCopied] = useState(false);
   const [answerPaste, setAnswerPaste] = useState('');
@@ -75,8 +78,10 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   const joinRef = useRef<WebRtcReceiverSession | null>(null);
   const [offerPaste, setOfferPaste] = useState('');
   const [joinScanOpen, setJoinScanOpen] = useState(false);
-  const [answerQrUrl, setAnswerQrUrl] = useState('');
   const [answerToken, setAnswerToken] = useState('');
+  const [answerAnimated, setAnswerAnimated] = useState(true);
+  const [answerPlaying, setAnswerPlaying] = useState(true);
+  const [answerFrameIdx, setAnswerFrameIdx] = useState(0);
   const [answerCopied, setAnswerCopied] = useState(false);
   const [joinError, setJoinError] = useState('');
 
@@ -92,14 +97,16 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       joinRef.current?.close();
       joinRef.current = null;
       setHostStatus('idle');
-      setOfferQrUrl('');
       setOfferToken('');
-      setOfferAnimated(false);
+      setOfferAnimated(true);
+      setOfferPlaying(true);
       setOfferFrameIdx(0);
       setAnswerPaste('');
       setOfferPaste('');
-      setAnswerQrUrl('');
       setAnswerToken('');
+      setAnswerAnimated(true);
+      setAnswerPlaying(true);
+      setAnswerFrameIdx(0);
       setJoinError('');
       setJsonError('');
       setMergeResult(null);
@@ -112,16 +119,15 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       hostRef.current?.close();
       hostRef.current = null;
       setHostStatus('idle');
-      setOfferQrUrl('');
       setOfferToken('');
-      setOfferAnimated(false);
+      setOfferAnimated(true);
+      setOfferPlaying(true);
       setOfferFrameIdx(0);
       return;
     }
 
     let cancelled = false;
     setHostStatus('waiting');
-    setOfferQrUrl('');
     setOfferToken('');
 
     const localBundle = onBuildLocalBundle();
@@ -143,6 +149,9 @@ export const SyncModal: React.FC<SyncModalProps> = ({
           return;
         }
         hostRef.current = session;
+        setOfferAnimated(true);
+        setOfferPlaying(true);
+        setOfferFrameIdx(0);
         setOfferToken(session.offerToken);
       })
       .catch(() => {
@@ -156,36 +165,61 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     };
   }, [isOpen, tab, role]);
 
-  const offerFrames = offerToken ? buildMultiQrTextFrames(offerToken, 105, 'NQRP') : [];
+  const offerFrames = useMemo(
+    () => (offerToken ? buildMultiQrTextFrames(offerToken, 64, 'N4P') : []),
+    [offerToken]
+  );
 
   useEffect(() => {
-    if (!isOpen || tab !== 'p2p' || role !== 'host' || !offerAnimated || offerFrames.length <= 1) return;
+    if (!isOpen || tab !== 'p2p' || role !== 'host' || !offerAnimated || !offerPlaying || offerFrames.length <= 1) {
+      return;
+    }
     const id = window.setInterval(() => {
       setOfferFrameIdx((prev) => (prev + 1) % offerFrames.length);
-    }, 360);
+    }, 650);
     return () => window.clearInterval(id);
-  }, [isOpen, tab, role, offerAnimated, offerFrames.length]);
+  }, [isOpen, tab, role, offerAnimated, offerPlaying, offerFrames.length]);
+
+  const offerQrUrl = useMemo(() => {
+    if (!isOpen || tab !== 'p2p' || role !== 'host' || !offerToken) return '';
+    const useMulti = offerAnimated && offerFrames.length > 1;
+    const content = useMulti
+      ? offerFrames[offerFrameIdx % offerFrames.length] ?? offerToken
+      : offerToken;
+    try {
+      return renderCrispQrDataUrl(content, 340, useMulti ? 'M' : 'L');
+    } catch {
+      return '';
+    }
+  }, [isOpen, tab, role, offerToken, offerAnimated, offerFrameIdx, offerFrames]);
+
+  const answerFrames = useMemo(
+    () => (answerToken ? buildMultiQrTextFrames(answerToken, 64, 'N4P') : []),
+    [answerToken]
+  );
 
   useEffect(() => {
-    if (!isOpen || tab !== 'p2p' || role !== 'host' || !offerToken) return;
-    let cancelled = false;
-    const content = offerAnimated
-      ? offerFrames[offerFrameIdx % Math.max(1, offerFrames.length)] ?? offerToken
-      : offerToken;
-    QRCode.toDataURL(content, {
-      errorCorrectionLevel: 'L',
-      width: 360,
-      margin: 3,
-      color: { dark: '#0a092d', light: '#ffffff' },
-    })
-      .then((url) => {
-        if (!cancelled) setOfferQrUrl(url);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, tab, role, offerToken, offerAnimated, offerFrameIdx]);
+    if (!isOpen || tab !== 'p2p' || role !== 'join' || !answerAnimated || !answerPlaying || answerFrames.length <= 1) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      setAnswerFrameIdx((prev) => (prev + 1) % answerFrames.length);
+    }, 650);
+    return () => window.clearInterval(id);
+  }, [isOpen, tab, role, answerAnimated, answerPlaying, answerFrames.length]);
+
+  const answerQrUrl = useMemo(() => {
+    if (!isOpen || tab !== 'p2p' || role !== 'join' || !answerToken) return '';
+    const useMulti = answerAnimated && answerFrames.length > 1;
+    const content = useMulti
+      ? answerFrames[answerFrameIdx % answerFrames.length] ?? answerToken
+      : answerToken;
+    try {
+      return renderCrispQrDataUrl(content, 340, useMulti ? 'M' : 'L');
+    } catch {
+      return '';
+    }
+  }, [isOpen, tab, role, answerToken, answerAnimated, answerFrameIdx, answerFrames]);
 
   if (!isOpen) return null;
   const lang = uiLanguage;
@@ -213,14 +247,10 @@ export const SyncModal: React.FC<SyncModalProps> = ({
         }
       );
       joinRef.current = session;
+      setAnswerAnimated(true);
+      setAnswerPlaying(true);
+      setAnswerFrameIdx(0);
       setAnswerToken(session.answerToken);
-      const qr = await QRCode.toDataURL(session.answerToken, {
-        errorCorrectionLevel: 'L',
-        width: 360,
-        margin: 3,
-        color: { dark: '#0a092d', light: '#ffffff' },
-      });
-      setAnswerQrUrl(qr);
     } catch {
       setJoinError(t(lang, 'qrInvalidCode'));
     }
@@ -346,7 +376,6 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                   style={{ flex: 1, fontSize: '0.84rem', padding: '8px 12px' }}
                   onClick={() => {
                     setRole('host');
-                    setAnswerQrUrl('');
                     setAnswerToken('');
                     setJoinError('');
                   }}
@@ -380,15 +409,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                   )}
 
                   {offerFrames.length > 1 && (
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
-                      <button
-                        type="button"
-                        className={`btn ${!offerAnimated ? 'btn-primary' : 'btn-secondary'}`}
-                        style={{ padding: '5px 10px', fontSize: '0.78rem' }}
-                        onClick={() => setOfferAnimated(false)}
-                      >
-                        {t(lang, 'p2pQrSingleMode')}
-                      </button>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
                       <button
                         type="button"
                         className={`btn ${offerAnimated ? 'btn-primary' : 'btn-secondary'}`}
@@ -400,13 +421,53 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                       >
                         {t(lang, 'p2pQrSmallAnimMode', { count: offerFrames.length })}
                       </button>
+                      <button
+                        type="button"
+                        className={`btn ${!offerAnimated ? 'btn-primary' : 'btn-secondary'}`}
+                        style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                        onClick={() => setOfferAnimated(false)}
+                      >
+                        {t(lang, 'p2pQrSingleMode')}
+                      </button>
                       {offerAnimated && (
-                        <span className="badge">
-                          {t(lang, 'qrFrameLabel', {
-                            current: (offerFrameIdx % offerFrames.length) + 1,
-                            total: offerFrames.length,
-                          })}
-                        </span>
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ padding: '5px 8px' }}
+                            onClick={() => {
+                              setOfferPlaying(false);
+                              setOfferFrameIdx((p) => (p - 1 + offerFrames.length) % offerFrames.length);
+                            }}
+                          >
+                            <ChevronLeft size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ padding: '5px 8px' }}
+                            onClick={() => setOfferPlaying((p) => !p)}
+                          >
+                            {offerPlaying ? <Pause size={14} /> : <Play size={14} />}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ padding: '5px 8px' }}
+                            onClick={() => {
+                              setOfferPlaying(false);
+                              setOfferFrameIdx((p) => (p + 1) % offerFrames.length);
+                            }}
+                          >
+                            <ChevronRight size={14} />
+                          </button>
+                          <span className="badge">
+                            {t(lang, 'qrFrameLabel', {
+                              current: (offerFrameIdx % offerFrames.length) + 1,
+                              total: offerFrames.length,
+                            })}
+                          </span>
+                        </>
                       )}
                     </div>
                   )}
@@ -494,6 +555,69 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                           style={{ width: '100%', height: 'auto', display: 'block', imageRendering: 'pixelated' }}
                         />
                       </div>
+                      {answerFrames.length > 1 && (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
+                          <button
+                            type="button"
+                            className={`btn ${answerAnimated ? 'btn-primary' : 'btn-secondary'}`}
+                            style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                            onClick={() => {
+                              setAnswerFrameIdx(0);
+                              setAnswerAnimated(true);
+                            }}
+                          >
+                            {t(lang, 'p2pQrSmallAnimMode', { count: answerFrames.length })}
+                          </button>
+                          <button
+                            type="button"
+                            className={`btn ${!answerAnimated ? 'btn-primary' : 'btn-secondary'}`}
+                            style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                            onClick={() => setAnswerAnimated(false)}
+                          >
+                            {t(lang, 'p2pQrSingleMode')}
+                          </button>
+                          {answerAnimated && (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                style={{ padding: '5px 8px' }}
+                                onClick={() => {
+                                  setAnswerPlaying(false);
+                                  setAnswerFrameIdx((p) => (p - 1 + answerFrames.length) % answerFrames.length);
+                                }}
+                              >
+                                <ChevronLeft size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                style={{ padding: '5px 8px' }}
+                                onClick={() => setAnswerPlaying((p) => !p)}
+                              >
+                                {answerPlaying ? <Pause size={14} /> : <Play size={14} />}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                style={{ padding: '5px 8px' }}
+                                onClick={() => {
+                                  setAnswerPlaying(false);
+                                  setAnswerFrameIdx((p) => (p + 1) % answerFrames.length);
+                                }}
+                              >
+                                <ChevronRight size={14} />
+                              </button>
+                              <span className="badge">
+                                {t(lang, 'qrFrameLabel', {
+                                  current: (answerFrameIdx % answerFrames.length) + 1,
+                                  total: answerFrames.length,
+                                })}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      )}
                       {answerToken && (
                         <div style={{ width: '100%', display: 'flex', gap: 6 }}>
                           <input

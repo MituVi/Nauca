@@ -14,11 +14,14 @@ import {
   parseImportedProfileOrSets,
   updateCardMemoryRecord,
 } from '../utils/storage';
+import QRCode from 'qrcode';
 import {
   assembleQrChunks,
   assembleTextChunks,
   buildMultiQrFrames,
   buildMultiQrTextFrames,
+  decodeBase44,
+  encodeBase44,
   parseMultiQrTextFrame,
   parseQrChunkFrame,
 } from '../utils/qrTransfer';
@@ -413,19 +416,26 @@ describe('speech, SRS memory & JSON import', () => {
     expect(isWebRtcOfferToken(syncToken)).toBe(true);
     expect(isWebRtcSyncOfferToken(syncToken)).toBe(true);
 
-    const p2pFrames = buildMultiQrTextFrames(syncToken, 105, 'NQRP');
+    const b44Sample = new Uint8Array([0, 1, 255, 128, 64, 33, 99]);
+    expect(decodeBase44(encodeBase44(b44Sample))).toEqual(b44Sample);
+
+    const p2pFrames = buildMultiQrTextFrames(syncToken, 64, 'N4P');
     expect(p2pFrames.length).toBeGreaterThan(1);
     const p2pMap = new Map<number, string>();
     let p2pTotal = 0;
+    let p2pEncoding: 'base44' | 'raw' = 'base44';
     for (const f of p2pFrames) {
-      const parsed = parseMultiQrTextFrame(f, 'NQRP');
+      const qr = QRCode.create(f, { errorCorrectionLevel: 'M' });
+      expect(qr.version).toBeLessThanOrEqual(4);
+      const parsed = parseMultiQrTextFrame(f, 'N4P');
       expect(parsed).not.toBeNull();
       if (parsed) {
         p2pTotal = parsed.total;
+        p2pEncoding = parsed.encoding ?? 'base44';
         p2pMap.set(parsed.index, parsed.data);
       }
     }
-    expect(assembleTextChunks(p2pMap, p2pTotal)).toBe(syncToken);
+    expect(assembleTextChunks(p2pMap, p2pTotal, p2pEncoding)).toBe(syncToken);
 
     const decoded = await decodeSdpToken(syncToken);
     expect(decoded.purpose).toBe('sync');
