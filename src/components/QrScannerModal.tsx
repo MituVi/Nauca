@@ -87,6 +87,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   const [answerPlaying, setAnswerPlaying] = useState(true);
   const [answerFrameIdx, setAnswerFrameIdx] = useState(0);
   const [copiedAnswer, setCopiedAnswer] = useState(false);
+  const [p2pConnecting, setP2pConnecting] = useState(false);
   const [manualText, setManualText] = useState('');
   const [manualError, setManualError] = useState('');
 
@@ -127,10 +128,17 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           p2pChunk.total,
           chunksRef.current.encoding
         );
+        setChunkProgress(null);
+        chunksRef.current = { transferId: '', total: 0, encoding: 'base44', map: new Map() };
         if (assembled) {
-          setChunkProgress(null);
-          return handleDecodedString(assembled);
+          const ok = await handleDecodedString(assembled);
+          if (!ok) {
+            setCameraError(t(uiLanguage, 'qrInvalidCode'));
+          }
+          return ok;
         }
+        setCameraError(t(uiLanguage, 'qrInvalidCode'));
+        return false;
       }
       return true;
     }
@@ -167,12 +175,16 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         }
         if (chunksRef.current.map.size === chunk.total) {
           const assembled = assembleQrChunks(chunksRef.current.map, chunk.total);
+          setChunkProgress(null);
+          chunksRef.current = { transferId: '', total: 0, encoding: 'base44', map: new Map() };
           if (assembled) {
             stopCamera();
             onSetImported(assembled);
             onClose();
             return true;
           }
+          setCameraError(t(uiLanguage, 'qrInvalidCode'));
+          return false;
         }
         return true;
       }
@@ -185,6 +197,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       }
       stopCamera();
       p2pWaitingRef.current = true;
+      setP2pConnecting(true);
       setManualError('');
       try {
         const localBundle = onBuildSyncBundle();
@@ -196,19 +209,22 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             onClose();
           },
           () => {
-            setCameraError('P2P sync connection error.');
+            setCameraError(t(uiLanguage, 'p2pConnectionError'));
             p2pWaitingRef.current = false;
+            setP2pConnecting(false);
           }
         );
         receiverRef.current = session;
+        setP2pConnecting(false);
         setAnswerAnimated(true);
         setAnswerPlaying(true);
         setAnswerFrameIdx(0);
         setAnswerToken(session.answerToken);
         return true;
       } catch {
-        setCameraError('WebRTC connection failed.');
+        setCameraError(t(uiLanguage, 'p2pConnectionError'));
         p2pWaitingRef.current = false;
+        setP2pConnecting(false);
         return false;
       }
     }
@@ -221,6 +237,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     if (isWebRtcOfferToken(raw) && !p2pWaitingRef.current) {
       stopCamera();
       p2pWaitingRef.current = true;
+      setP2pConnecting(true);
       setManualError('');
       try {
         const session = await createWebRtcReceiver(
@@ -230,19 +247,22 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             onClose();
           },
           () => {
-            setCameraError('P2P connection error.');
+            setCameraError(t(uiLanguage, 'p2pConnectionError'));
             p2pWaitingRef.current = false;
+            setP2pConnecting(false);
           }
         );
         receiverRef.current = session;
+        setP2pConnecting(false);
         setAnswerAnimated(true);
         setAnswerPlaying(true);
         setAnswerFrameIdx(0);
         setAnswerToken(session.answerToken);
         return true;
       } catch {
-        setCameraError('WebRTC connection failed.');
+        setCameraError(t(uiLanguage, 'p2pConnectionError'));
         p2pWaitingRef.current = false;
+        setP2pConnecting(false);
         return false;
       }
     }
@@ -313,6 +333,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     let scanningFrame = false;
 
     p2pWaitingRef.current = false;
+    setP2pConnecting(false);
     setCameraError('');
     setChunkProgress(null);
     setAnswerToken('');
@@ -631,6 +652,14 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                 }}
               />
               <canvas ref={canvasRef} style={{ display: 'none' }} />
+
+              {p2pConnecting && (
+                <div className="feedback-banner correct" style={{ width: '100%', marginTop: 0 }}>
+                  <span style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--badge-text)' }}>
+                    {t(lang, 'p2pConnectingStatus')}
+                  </span>
+                </div>
+              )}
 
               {cameraError && (
                 <div className="feedback-banner incorrect" style={{ width: '100%', marginTop: 0 }}>

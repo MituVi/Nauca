@@ -65,7 +65,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
 
   // Host (Initiator) state
   const hostRef = useRef<WebRtcSenderSession | null>(null);
-  const [hostStatus, setHostStatus] = useState<'idle' | 'waiting' | 'connected' | 'synced' | 'error'>('idle');
+  const [hostStatus, setHostStatus] = useState<'idle' | 'waiting' | 'connecting' | 'connected' | 'synced' | 'error'>('idle');
   const [offerToken, setOfferToken] = useState('');
   const [offerAnimated, setOfferAnimated] = useState(true);
   const [offerPlaying, setOfferPlaying] = useState(true);
@@ -496,6 +496,14 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                         {offerCopied ? <Check size={14} color="var(--success)" /> : <Copy size={14} />}
                         {offerCopied ? t(lang, 'copied') : t(lang, 'copyCodeBtn')}
                       </button>
+                    </div>
+                  )}
+
+                  {(hostStatus === 'connecting' || hostStatus === 'connected') && (
+                    <div className="feedback-banner correct" style={{ width: '100%', marginTop: 0 }}>
+                      <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--badge-text)' }}>
+                        {t(lang, 'p2pConnectingStatus')}
+                      </span>
                     </div>
                   )}
 

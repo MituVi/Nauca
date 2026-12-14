@@ -146,7 +146,7 @@ function stripCandidateNoise(cand: string): string {
   return cand.replace(/\s+(?:generation|ufrag|network-id|network-cost)\s+\S+/g, '').trim();
 }
 
-function prioritizeCandidates(rawCandidates: string[], maxCount = 3): string[] {
+function prioritizeCandidates(rawCandidates: string[], maxCount = 5): string[] {
   const seen = new Set<string>();
   const scored: { cand: string; score: number }[] = [];
 
@@ -168,15 +168,24 @@ function prioritizeCandidates(rawCandidates: string[], maxCount = 3): string[] {
     const isIpv4 = /^\d+\.\d+\.\d+\.\d+$/.test(ip);
     const isMdns = ip.endsWith('.local');
     const isLoopback = ip === '127.0.0.1' || ip === '::1';
-    if (isLoopback) continue;
+    const isLinkLocal = ip.startsWith('169.254.') || ip.toLowerCase().startsWith('fe80:');
+    if (isLoopback || isLinkLocal) continue;
 
     let score = 0;
     if (transport === 'udp') score += 50;
-    if (typ === 'host' && isIpv4) score += 40;
-    else if (typ === 'srflx') score += 35;
-    else if (typ === 'host' && isMdns) score += 25;
-    else if (typ === 'host') score += 15;
-    else if (typ === 'relay') score += 10;
+    if (typ === 'srflx') {
+      score += 48; // Always keep STUN public candidate for cross-subnet/mDNS fallback
+    } else if (typ === 'host' && isIpv4) {
+      if (ip.startsWith('192.168.') && !ip.startsWith('192.168.56.')) score += 45;
+      else if (ip.startsWith('10.')) score += 42;
+      else score += 30; // Docker/WSL/VirtualBox 172.x / 192.168.56.x
+    } else if (typ === 'host' && isMdns) {
+      score += 25;
+    } else if (typ === 'host') {
+      score += 15;
+    } else if (typ === 'relay') {
+      score += 10;
+    }
 
     scored.push({ cand: clean, score });
   }
@@ -238,7 +247,7 @@ export function compactSdp(desc: RTCSessionDescriptionInit): CompactSdp | null {
     p: pwd,
     f: fpHex,
     s: setup,
-    c: prioritizeCandidates(rawCandidates, 3),
+    c: prioritizeCandidates(rawCandidates, 5),
   };
   if (fpAlgo !== 'sha-256') out.fa = fpAlgo;
   if (mid !== '0') out.m = mid;
@@ -458,11 +467,18 @@ export interface WebRtcSenderSession {
 
 export async function createWebRtcSender(
   set: FlashcardSet,
-  onStatus: (status: 'waiting' | 'connected' | 'sent' | 'error') => void
+  onStatus: (status: 'waiting' | 'connecting' | 'connected' | 'sent' | 'error') => void
 ): Promise<WebRtcSenderSession> {
   const pc = new RTCPeerConnection({
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
   });
+
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'failed') onStatus('error');
+  };
+  pc.oniceconnectionstatechange = () => {
+    if (pc.iceConnectionState === 'failed') onStatus('error');
+  };
 
   const channel = pc.createDataChannel('nauca-p2p');
   channel.onopen = () => {
@@ -485,6 +501,7 @@ export async function createWebRtcSender(
   return {
     offerToken,
     acceptAnswer: async (rawAnswer: string) => {
+      onStatus('connecting');
       const { desc } = await decodeSdpToken(rawAnswer);
       await pc.setRemoteDescription(desc);
     },
@@ -514,6 +531,13 @@ export async function createWebRtcReceiver(
   const pc = new RTCPeerConnection({
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
   });
+
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'failed') onError();
+  };
+  pc.oniceconnectionstatechange = () => {
+    if (pc.iceConnectionState === 'failed') onError();
+  };
 
   let buffer = '';
   pc.ondatachannel = (event) => {
@@ -572,12 +596,19 @@ export async function createWebRtcReceiver(
 
 export async function createWebRtcSyncInitiator(
   localBundle: NaucaSyncBundle,
-  onStatus: (status: 'waiting' | 'connected' | 'synced' | 'error') => void,
+  onStatus: (status: 'waiting' | 'connecting' | 'connected' | 'synced' | 'error') => void,
   onReceiveRemoteBundle: (remote: NaucaSyncBundle) => void
 ): Promise<WebRtcSenderSession> {
   const pc = new RTCPeerConnection({
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
   });
+
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'failed') onStatus('error');
+  };
+  pc.oniceconnectionstatechange = () => {
+    if (pc.iceConnectionState === 'failed') onStatus('error');
+  };
 
   const channel = pc.createDataChannel('nauca-sync-p2p');
   let buffer = '';
@@ -621,6 +652,7 @@ export async function createWebRtcSyncInitiator(
   return {
     offerToken,
     acceptAnswer: async (rawAnswer: string) => {
+      onStatus('connecting');
       const { desc } = await decodeSdpToken(rawAnswer);
       await pc.setRemoteDescription(desc);
     },
@@ -646,6 +678,13 @@ export async function createWebRtcSyncResponder(
   const pc = new RTCPeerConnection({
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
   });
+
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'failed') onError();
+  };
+  pc.oniceconnectionstatechange = () => {
+    if (pc.iceConnectionState === 'failed') onError();
+  };
 
   let buffer = '';
   pc.ondatachannel = (event) => {

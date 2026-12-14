@@ -71,7 +71,7 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
 
   // WebRTC P2P state
   const senderRef = useRef<WebRtcSenderSession | null>(null);
-  const [p2pStatus, setP2pStatus] = useState<'idle' | 'waiting' | 'connected' | 'sent' | 'error'>('idle');
+  const [p2pStatus, setP2pStatus] = useState<'idle' | 'waiting' | 'connecting' | 'connected' | 'sent' | 'error'>('idle');
   const [p2pOfferToken, setP2pOfferToken] = useState<string>('');
   const [p2pOfferAnimated, setP2pOfferAnimated] = useState(true);
   const [p2pOfferPlaying, setP2pOfferPlaying] = useState(true);
@@ -534,6 +534,14 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
                           {p2pOfferCopied ? t(lang, 'copied') : t(lang, 'copyCodeBtn')}
                         </button>
                       </div>
+                    </div>
+                  )}
+
+                  {(p2pStatus === 'connecting' || p2pStatus === 'connected') && (
+                    <div className="feedback-banner correct" style={{ width: '100%', marginTop: 0 }}>
+                      <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--badge-text)' }}>
+                        {t(lang, 'p2pConnectingStatus')}
+                      </span>
                     </div>
                   )}
 

@@ -324,6 +324,7 @@ const pl = {
   syncJsonInvalid: 'Wybrany plik nie jest prawidłowym plikiem synchronizacji lub kopii profilu.',
   p2pQrSingleMode: 'Pojedynczy QR',
   p2pQrSmallAnimMode: 'Małe kody QR ({count} kl.)',
+  p2pConnectingStatus: 'Łączenie P2P i przygotowywanie transferu...',
 };
 
 type Dict = typeof pl;
@@ -640,6 +641,7 @@ const en: Dict = {
   syncJsonInvalid: 'The selected file is not a valid sync or profile backup JSON.',
   p2pQrSingleMode: 'Single QR',
   p2pQrSmallAnimMode: 'Small QR codes ({count} fr.)',
+  p2pConnectingStatus: 'Establishing P2P connection...',
 };
 
 const fr: Dict = {
@@ -954,6 +956,7 @@ const fr: Dict = {
   syncJsonInvalid: 'Fichier de synchronisation ou de sauvegarde invalide.',
   p2pQrSingleMode: 'QR unique',
   p2pQrSmallAnimMode: 'Petits QR ({count} im.)',
+  p2pConnectingStatus: 'Connexion P2P en cours...',
 };
 
 const de: Dict = {
@@ -1268,6 +1271,7 @@ const de: Dict = {
   syncJsonInvalid: 'Die Datei ist kein gültiges Sync- oder Profil-Backup.',
   p2pQrSingleMode: 'Einzelner QR',
   p2pQrSmallAnimMode: 'Kleine QR-Codes ({count} Bilder)',
+  p2pConnectingStatus: 'P2P-Verbindung wird hergestellt...',
 };
 
 const es: Dict = {
@@ -1582,6 +1586,7 @@ const es: Dict = {
   syncJsonInvalid: 'El archivo no es una copia de sincronización o perfil válida.',
   p2pQrSingleMode: 'QR único',
   p2pQrSmallAnimMode: 'QR pequeños ({count} cuadros)',
+  p2pConnectingStatus: 'Estableciendo conexión P2P...',
 };
 
 const ko: Dict = {
@@ -1896,6 +1901,7 @@ const ko: Dict = {
   syncJsonInvalid: '유효한 동기화 또는 프로필 백업 JSON 파일이 아닙니다.',
   p2pQrSingleMode: '단일 QR',
   p2pQrSmallAnimMode: '작은 QR 코드 ({count}프레임)',
+  p2pConnectingStatus: 'P2P 연결을 설정하는 중...',
 };
 
 const DICTIONARIES: Record<UiLanguage, Dict> = { pl, en, fr, de, es, ko };
