@@ -105,6 +105,8 @@ import { ImportProfileSetsModal } from './components/ImportProfileSetsModal';
 import { QrScannerModal } from './components/QrScannerModal';
 import { SyncModal } from './components/SyncModal';
 import { P2pJoinModal } from './components/P2pJoinModal';
+import { DevInfoModal } from './components/DevInfoModal';
+import { version as APP_VERSION } from '../package.json';
 import { extractP2pCode, normalizeP2pCode } from './utils/peerLink';
 import { t, UI_LANGUAGE_OPTIONS } from './i18n/translations';
 
@@ -168,6 +170,8 @@ export function App() {
   const [qrScannerOpen, setQrScannerOpen] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [p2pJoinCode, setP2pJoinCode] = useState<string | null>(null);
+  const [devInfoOpen, setDevInfoOpen] = useState(false);
+  const logoTapRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
 
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const dragDepthRef = useRef(0);
@@ -1301,6 +1305,17 @@ export function App() {
             type="button"
             className="brand"
             onClick={() => {
+              const now = Date.now();
+              if (now - logoTapRef.current.lastAt < 1200) {
+                logoTapRef.current.count += 1;
+              } else {
+                logoTapRef.current.count = 1;
+              }
+              logoTapRef.current.lastAt = now;
+              if (logoTapRef.current.count >= 5) {
+                logoTapRef.current.count = 0;
+                setDevInfoOpen(true);
+              }
               setSession(null);
               setActiveSetId(null);
               setDetailSetId(null);
@@ -1308,6 +1323,17 @@ export function App() {
           >
             <img src="./icon-192.png" alt="Nauca" style={{ width: 34, height: 34, borderRadius: 10 }} />
             <span>{t(lang, 'appName')}</span>
+            <span
+              style={{
+                fontSize: '0.68rem',
+                fontWeight: 600,
+                color: 'var(--text-muted)',
+                opacity: 0.75,
+                marginLeft: -2,
+              }}
+            >
+              v{APP_VERSION}
+            </span>
           </button>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -1836,6 +1862,12 @@ export function App() {
         onSyncBundleReceived={(remoteBundle) => {
           handleMergeSyncBundle(remoteBundle);
         }}
+      />
+
+      <DevInfoModal
+        isOpen={devInfoOpen}
+        onClose={() => setDevInfoOpen(false)}
+        appVersion={APP_VERSION}
       />
 
       {pasteModalOpen && (
