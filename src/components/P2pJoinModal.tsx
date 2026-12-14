@@ -14,6 +14,8 @@ interface P2pJoinModalProps {
   onSetImported: (set: FlashcardSet) => void;
   onBuildSyncBundle: () => NaucaSyncBundle;
   onSyncBundleReceived: (bundle: NaucaSyncBundle) => void;
+  /** Optional: provided when sending a set to a `receive-set` host. */
+  getSetToSend?: () => FlashcardSet;
 }
 
 export const P2pJoinModal: React.FC<P2pJoinModalProps> = ({
@@ -23,12 +25,13 @@ export const P2pJoinModal: React.FC<P2pJoinModalProps> = ({
   onSetImported,
   onBuildSyncBundle,
   onSyncBundleReceived,
+  getSetToSend,
 }) => {
   const [status, setStatus] = useState<P2pGuestStatus>({ state: 'connecting' });
   const [attempt, setAttempt] = useState(0);
 
-  const cbRef = useRef({ onSetImported, onBuildSyncBundle, onSyncBundleReceived, onClose });
-  cbRef.current = { onSetImported, onBuildSyncBundle, onSyncBundleReceived, onClose };
+  const cbRef = useRef({ onSetImported, onBuildSyncBundle, onSyncBundleReceived, onClose, getSetToSend });
+  cbRef.current = { onSetImported, onBuildSyncBundle, onSyncBundleReceived, onClose, getSetToSend };
 
   useEffect(() => {
     if (!code) return;
@@ -37,6 +40,7 @@ export const P2pJoinModal: React.FC<P2pJoinModalProps> = ({
     const session = joinP2p({
       code,
       getSyncBundle: () => cbRef.current.onBuildSyncBundle(),
+      getSet: cbRef.current.getSetToSend ? () => cbRef.current.getSetToSend!() : undefined,
       onSet: (set) => cbRef.current.onSetImported(set),
       onSyncBundle: (bundle) => cbRef.current.onSyncBundleReceived(bundle),
       onStatus: (s) => {
@@ -101,7 +105,15 @@ export const P2pJoinModal: React.FC<P2pJoinModalProps> = ({
           {status.state === 'done' && (
             <div className="feedback-banner correct" style={{ width: '100%', marginTop: 0, justifyContent: 'center' }}>
               <span style={{ fontWeight: 700, color: 'var(--success)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Check size={18} /> {t(lang, status.kind === 'sync' ? 'p2pDoneSync' : 'p2pReceivedSet')}
+                <Check size={18} />{' '}
+                {t(
+                  lang,
+                  status.kind === 'sync'
+                    ? 'p2pDoneSync'
+                    : status.kind === 'receive-set'
+                      ? 'p2pDoneSet'
+                      : 'p2pReceivedSet'
+                )}
               </span>
             </div>
           )}

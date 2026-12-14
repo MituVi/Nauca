@@ -13,7 +13,7 @@ import type { DataConnection, PeerError, PeerErrorType } from 'peerjs';
 import { FlashcardSet } from '../types';
 import { NaucaSyncBundle } from './sync';
 
-export type P2pKind = 'set' | 'sync';
+export type P2pKind = 'set' | 'sync' | 'receive-set';
 
 export type P2pErrorCode =
   | 'not-found' // host code unknown / host closed the window
@@ -212,7 +212,7 @@ function createReceiver(handlers: {
       try {
         if (tag === 'H') {
           const hello = JSON.parse(body) as HelloMsg;
-          if (hello.kind !== 'set' && hello.kind !== 'sync') {
+          if (hello.kind !== 'set' && hello.kind !== 'sync' && hello.kind !== 'receive-set') {
             handlers.onInvalid();
             return;
           }
@@ -282,11 +282,13 @@ export type P2pHostStatus =
 export interface P2pHostOptions {
   kind: P2pKind;
   /** Called lazily for every connecting guest so the data is always fresh. */
-  getPayload: () => FlashcardSet | NaucaSyncBundle;
+  getPayload?: () => FlashcardSet | NaucaSyncBundle;
   onStatus: (status: P2pHostStatus) => void;
   onCode: (code: string) => void;
   /** Sync only: bundle received from the guest. */
   onRemoteBundle?: (bundle: NaucaSyncBundle) => void;
+  /** Receive-set only: set received from the guest. */
+  onRemoteSet?: (set: FlashcardSet) => void;
 }
 
 export interface P2pHostSession {
@@ -313,9 +315,9 @@ export function startP2pHost(opts: P2pHostOptions): P2pHostSession {
   const handleConnection = (conn: DataConnection) => {
     connections.add(conn);
     let finished = false;
-    let payloadSent = false;
-    let remoteReceived = opts.kind !== 'sync';
-    let ackReceived = false;
+    let payloadSent = opts.kind === 'receive-set';
+    let remoteReceived = opts.kind === 'set';
+    let ackReceived = opts.kind === 'receive-set';
 
     const tryFinish = () => {
       if (finished || !payloadSent || !remoteReceived || !ackReceived) return;
@@ -343,16 +345,27 @@ export function startP2pHost(opts: P2pHostOptions): P2pHostSession {
 
     const receiver = createReceiver({
       onPayload: (payload) => {
-        if (opts.kind !== 'sync') return;
-        const bundle = parseSyncPayload(payload);
-        if (!bundle) {
-          fail('invalid-data');
-          return;
+        if (opts.kind === 'sync') {
+          const bundle = parseSyncPayload(payload);
+          if (!bundle) {
+            fail('invalid-data');
+            return;
+          }
+          opts.onRemoteBundle?.(bundle);
+          remoteReceived = true;
+          conn.send('K');
+          tryFinish();
+        } else if (opts.kind === 'receive-set') {
+          const set = parseSetPayload(payload);
+          if (!set) {
+            fail('invalid-data');
+            return;
+          }
+          opts.onRemoteSet?.(set);
+          remoteReceived = true;
+          conn.send('K');
+          tryFinish();
         }
-        opts.onRemoteBundle?.(bundle);
-        remoteReceived = true;
-        conn.send('K');
-        tryFinish();
       },
       onAck: () => {
         ackReceived = true;
@@ -373,11 +386,13 @@ export function startP2pHost(opts: P2pHostOptions): P2pHostSession {
       emit({ state: 'transferring', progress: 0 });
       try {
         conn.send(`H${JSON.stringify({ v: PROTOCOL_VERSION, kind: opts.kind } satisfies HelloMsg)}`);
-        await sendPayload(conn, JSON.stringify(opts.getPayload()), (p) =>
-          emit({ state: 'transferring', progress: p })
-        );
-        payloadSent = true;
-        tryFinish();
+        if (opts.kind !== 'receive-set' && opts.getPayload) {
+          await sendPayload(conn, JSON.stringify(opts.getPayload()), (p) =>
+            emit({ state: 'transferring', progress: p })
+          );
+          payloadSent = true;
+          tryFinish();
+        }
       } catch {
         fail('webrtc');
       }
@@ -467,6 +482,8 @@ export interface P2pGuestOptions {
   code: string;
   /** Needed to answer a sync request. */
   getSyncBundle?: () => NaucaSyncBundle;
+  /** Needed when sending a set to a `receive-set` host. */
+  getSet?: () => FlashcardSet;
   onStatus: (status: P2pGuestStatus) => void;
   onSet: (set: FlashcardSet) => void;
   onSyncBundle: (bundle: NaucaSyncBundle) => void;
@@ -525,6 +542,7 @@ export function joinP2p(opts: P2pGuestOptions): P2pGuestSession {
   const tryFinish = () => {
     if (!kind) return;
     if (kind === 'set' && hostPayloadDone) succeed();
+    if (kind === 'receive-set' && ownPayloadAcked) succeed();
     if (kind === 'sync' && hostPayloadDone && ownPayloadAcked) succeed();
   };
 
@@ -545,6 +563,13 @@ export function joinP2p(opts: P2pGuestOptions): P2pGuestSession {
         }
         const c = conn;
         sendPayload(c, JSON.stringify(opts.getSyncBundle())).catch(() => fail('webrtc'));
+      } else if (hello.kind === 'receive-set') {
+        if (!opts.getSet || !conn) {
+          fail('invalid-data');
+          return;
+        }
+        const c = conn;
+        sendPayload(c, JSON.stringify(opts.getSet())).catch(() => fail('webrtc'));
       }
     },
     onPayload: (payload) => {

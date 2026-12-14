@@ -71,7 +71,7 @@ export function applyMergedSessions(
 ): void {
   for (const sess of sessions) {
     if (sess.phase !== 'completed') {
-      saveStudySession(profileId, sess);
+      saveStudySession(profileId, sess, true);
     }
   }
 }
@@ -415,7 +415,20 @@ export function mergeSyncBundle(
   const takeIncomingOptions = Boolean(incoming.options) && incomingOptsTs > localOptsTs;
   const optionsUpdatedAt = Math.max(localOptsTs, incomingOptsTs) || undefined;
 
-  // Merge active StudySessions by latest savedAt
+  // Merge active StudySessions: never let a 0-progress session overwrite real progress;
+  // otherwise keep the session with higher progress (or newer savedAt on tie).
+  const sessionProgressScore = (s: StudySession): number => {
+    const prog = Object.values(s.progressMap ?? {});
+    const mastered = prog.filter((p) => p.level === 2).length;
+    const familiar = prog.filter((p) => p.level === 1).length;
+    return (
+      Math.max(0, (s.roundNumber ?? 1) - 1) * 100000 +
+      mastered * 1000 +
+      familiar * 100 +
+      (s.totalQuestionsAnswered ?? 0)
+    );
+  };
+
   const sessionByKey = new Map<string, StudySession>();
   for (const ls of local.sessions) {
     if (ls.phase !== 'completed') {
@@ -427,7 +440,17 @@ export function mergeSyncBundle(
     const targetSetId = setIdMap[rs.setId] ?? rs.setId;
     const key = `${targetSetId}::${rs.mode}`;
     const existing = sessionByKey.get(key);
-    if (!existing || (rs.savedAt ?? 0) > (existing.savedAt ?? 0)) {
+    if (!existing) {
+      sessionByKey.set(key, remapSession(rs, targetSetId, rs.setId, cardIdMap));
+      summary.sessionsUpdated++;
+      continue;
+    }
+    const existingScore = sessionProgressScore(existing);
+    const remoteScore = sessionProgressScore(rs);
+    const takeRemote =
+      remoteScore > existingScore ||
+      (remoteScore === existingScore && (rs.savedAt ?? 0) > (existing.savedAt ?? 0));
+    if (takeRemote) {
       sessionByKey.set(key, remapSession(rs, targetSetId, rs.setId, cardIdMap));
       summary.sessionsUpdated++;
     }

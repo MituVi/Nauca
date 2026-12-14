@@ -251,7 +251,11 @@ export function loadSavedSession(
   }
 }
 
-export function saveStudySession(userId: string, session: StudySession): void {
+export function saveStudySession(
+  userId: string,
+  session: StudySession,
+  preserveSavedAt = false
+): void {
   try {
     if (session.phase === 'completed') {
       localStorage.removeItem(sessionStorageKey(userId, session.setId, session.mode));
@@ -259,7 +263,10 @@ export function saveStudySession(userId: string, session: StudySession): void {
     }
     localStorage.setItem(
       sessionStorageKey(userId, session.setId, session.mode),
-      JSON.stringify({ ...session, savedAt: Date.now() })
+      JSON.stringify({
+        ...session,
+        savedAt: preserveSavedAt && session.savedAt ? session.savedAt : Date.now(),
+      })
     );
   } catch {
     // Ignore

@@ -29,15 +29,14 @@ export function extractParenthesesHints(text: string): ParsedTextWithHints {
 }
 
 /**
- * Splits a definition or term into multiple meanings when separated by ';', ',' or '/'.
- * Preserves numeric fractions like "1/2" or "24/7" without splitting between digits.
+ * Splits a definition or term into multiple meanings when separated by ';', ',' or '//'.
+ * Single '/' (e.g. "sb/sth", "1/2") is preserved as part of the phrase.
  */
 export function splitMeanings(text: string): string[] {
   const { cleanText } = extractParenthesesHints(text);
-  const protectedSlash = cleanText.replace(/(\d)\s*\/\s*(\d)/g, '$1\u0000$2');
-  const rawParts = protectedSlash
-    .split(/[;,/]/)
-    .map((part) => part.replace(/\u0000/g, '/').trim())
+  const rawParts = cleanText
+    .split(/;|,|\/\//)
+    .map((part) => part.trim())
     .filter(Boolean);
 
   const seen = new Set<string>();

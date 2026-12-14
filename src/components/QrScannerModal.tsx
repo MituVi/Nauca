@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
-import { Camera, Image as ImageIcon, Keyboard, X } from 'lucide-react';
+import { Camera, Image as ImageIcon, Keyboard, QrCode, X } from 'lucide-react';
 import { FlashcardSet, UiLanguage } from '../types';
 import { assembleQrChunks, parseQrChunkFrame } from '../utils/qrTransfer';
 import { decodeSetFromSharePayload, parseImportedJson } from '../utils/storage';
 import { extractP2pCode } from '../utils/peerLink';
+import { P2pHostPanel } from './P2pHostPanel';
 import { t } from '../i18n/translations';
 
 interface QrScannerModalProps {
@@ -14,6 +15,8 @@ interface QrScannerModalProps {
   onSetImported: (set: FlashcardSet) => void;
   /** Called when a one-scan P2P code/URL is detected. */
   onP2pCode?: (code: string) => void;
+  /** Allow switching to "Show receive code" tab (for devices without camera). */
+  allowReceiveCode?: boolean;
 }
 
 export const QrScannerModal: React.FC<QrScannerModalProps> = ({
@@ -22,6 +25,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   uiLanguage,
   onSetImported,
   onP2pCode,
+  allowReceiveCode = false,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -45,6 +49,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   } | null>(null);
   const [manualText, setManualText] = useState('');
   const [manualError, setManualError] = useState('');
+  const [tab, setTab] = useState<'scan' | 'receive'>('scan');
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -135,7 +140,11 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setTab('scan');
+      return;
+    }
+    if (tab !== 'scan') return;
     let active = true;
     let animId = 0;
     let lastScanAt = 0;
@@ -268,7 +277,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       window.cancelAnimationFrame(animId);
       stopCamera();
     };
-  }, [isOpen]);
+  }, [isOpen, tab]);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -327,6 +336,37 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         </div>
 
         <div className="modal-body" style={{ alignItems: 'center', textAlign: 'center', gap: 16 }}>
+          {allowReceiveCode && (
+            <div className="mode-tabs" style={{ width: '100%' }}>
+              <button
+                type="button"
+                className={`mode-tab ${tab === 'scan' ? 'active' : ''}`}
+                style={{ flex: 1, justifyContent: 'center' }}
+                onClick={() => setTab('scan')}
+              >
+                <Camera size={15} /> {t(lang, 'scanQrTitle')}
+              </button>
+              <button
+                type="button"
+                className={`mode-tab ${tab === 'receive' ? 'active' : ''}`}
+                style={{ flex: 1, justifyContent: 'center' }}
+                onClick={() => setTab('receive')}
+              >
+                <QrCode size={15} /> {t(lang, 'p2pReceiveCodeMode')}
+              </button>
+            </div>
+          )}
+
+          {tab === 'receive' && allowReceiveCode ? (
+            <P2pHostPanel
+              kind="receive-set"
+              uiLanguage={lang}
+              onRemoteSet={(receivedSet) => {
+                onSetImported(receivedSet);
+                onClose();
+              }}
+            />
+          ) : (
           <>
               <video
                 ref={videoRef}
@@ -431,6 +471,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                 </div>
               </form>
           </>
+          )}
         </div>
       </div>
     </div>

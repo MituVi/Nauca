@@ -99,14 +99,15 @@ describe('textParser', () => {
     ]);
   });
 
-  it('splits multiple meanings on ; , and / while preserving numeric fractions', () => {
-    expect(splitMeanings('odporny / elastyczny; wytrzymały, silny')).toEqual([
+  it('splits multiple meanings on ; , and // while preserving single / and numeric fractions', () => {
+    expect(splitMeanings('odporny // elastyczny; wytrzymały, silny')).toEqual([
       'odporny',
       'elastyczny',
       'wytrzymały',
       'silny',
     ]);
-    expect(splitMeanings('half (1/2) / połowa')).toEqual(['half', 'połowa']);
+    expect(splitMeanings('to target sb/sth')).toEqual(['to target sb/sth']);
+    expect(splitMeanings('half (1/2) // połowa')).toEqual(['half', 'połowa']);
     expect(splitMeanings('1/2')).toEqual(['1/2']);
     expect(splitMeanings('zamek (budowla); zamek (w drzwiach)')).toEqual(['zamek']);
   });
@@ -147,7 +148,7 @@ describe('answerValidator & multiplicity', () => {
     expect(reordered.isCorrect).toBe(true);
     expect(reordered.matchQuality).toBe('exact');
 
-    const slashMeaning = validateWrittenAnswer('elastyczny', 'odporny / elastyczny', 'strict', true);
+    const slashMeaning = validateWrittenAnswer('elastyczny', 'odporny // elastyczny', 'strict', true);
     expect(slashMeaning.isCorrect).toBe(true);
     expect(slashMeaning.matchQuality).toBe('exact');
   });

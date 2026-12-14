@@ -31,8 +31,9 @@ export function p2pErrorText(lang: UiLanguage, code: P2pErrorCode): string {
 interface P2pHostPanelProps {
   kind: P2pKind;
   uiLanguage: UiLanguage;
-  getPayload: () => FlashcardSet | NaucaSyncBundle;
+  getPayload?: () => FlashcardSet | NaucaSyncBundle;
   onRemoteBundle?: (bundle: NaucaSyncBundle) => void;
+  onRemoteSet?: (set: FlashcardSet) => void;
 }
 
 /**
@@ -44,6 +45,7 @@ export const P2pHostPanel: React.FC<P2pHostPanelProps> = ({
   uiLanguage: lang,
   getPayload,
   onRemoteBundle,
+  onRemoteSet,
 }) => {
   const [code, setCode] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
@@ -54,8 +56,10 @@ export const P2pHostPanel: React.FC<P2pHostPanelProps> = ({
   // Keep callbacks fresh without restarting the session.
   const payloadRef = useRef(getPayload);
   const remoteRef = useRef(onRemoteBundle);
+  const remoteSetRef = useRef(onRemoteSet);
   payloadRef.current = getPayload;
   remoteRef.current = onRemoteBundle;
+  remoteSetRef.current = onRemoteSet;
 
   useEffect(() => {
     let cancelled = false;
@@ -72,10 +76,11 @@ export const P2pHostPanel: React.FC<P2pHostPanelProps> = ({
     setStatus({ state: 'starting' });
     const session = startP2pHost({
       kind,
-      getPayload: () => payloadRef.current(),
+      getPayload: payloadRef.current ? () => payloadRef.current!() : undefined,
       onStatus: setStatus,
       onCode: setCode,
       onRemoteBundle: (b) => remoteRef.current?.(b),
+      onRemoteSet: (s) => remoteSetRef.current?.(s),
     });
     return () => session.close();
   }, [kind, restartKey]);
@@ -130,13 +135,28 @@ export const P2pHostPanel: React.FC<P2pHostPanelProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, width: '100%' }}>
       <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', textAlign: 'center', lineHeight: 1.45 }}>
-        {t(lang, kind === 'sync' ? 'p2pHostHintSync' : 'p2pHostHintSet')}
+        {t(
+          lang,
+          kind === 'sync'
+            ? 'p2pHostHintSync'
+            : kind === 'receive-set'
+              ? 'p2pHostHintReceiveSet'
+              : 'p2pHostHintSet'
+        )}
       </div>
 
       {status.state === 'done' && (
         <div className="feedback-banner correct" style={{ width: '100%', marginTop: 0, justifyContent: 'center' }}>
           <span style={{ fontWeight: 700, color: 'var(--success)', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Check size={16} /> {t(lang, kind === 'sync' ? 'p2pDoneSync' : 'p2pDoneSet')}
+            <Check size={16} />{' '}
+            {t(
+              lang,
+              kind === 'sync'
+                ? 'p2pDoneSync'
+                : kind === 'receive-set'
+                  ? 'p2pReceivedSet'
+                  : 'p2pDoneSet'
+            )}
           </span>
         </div>
       )}

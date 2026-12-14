@@ -1822,6 +1822,7 @@ export function App() {
         isOpen={qrScannerOpen}
         onClose={() => setQrScannerOpen(false)}
         uiLanguage={lang}
+        allowReceiveCode={true}
         onSetImported={(importedSet) => {
           setSets((prev) => [importedSet, ...prev]);
           setImportNotice(

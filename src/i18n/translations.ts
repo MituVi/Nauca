@@ -20,7 +20,7 @@ const pl = {
   cardsCount: 'fiszek',
   starredCount: 'z gwiazdką',
   dueCount: 'do powtórki',
-  learnBtn: 'Ucz się (Learn)',
+  learnBtn: 'Ucz się',
   resumeBtn: 'Wznów sesję',
   resetSessionBtn: 'Resetuj',
   writeBtn: 'Pisanie',
@@ -353,6 +353,10 @@ const pl = {
   p2pJoinOtherTitle: "Chcesz zeskanować kod z innego urządzenia?",
   p2pCodePlaceholder: "Kod, np. K7M9P2",
   p2pPrivacyNote: "Internet jest potrzebny tylko do sparowania urządzeń - dane płyną bezpośrednio między nimi, szyfrowane.",
+  p2pHostHintReceiveSet: "Pokaż ten kod nadawcy albo podaj mu 6-znakowy kod. Zestaw zapisze się automatycznie.",
+  p2pShowQrMode: "Pokaż mój QR",
+  p2pScanReceiverMode: "Zeskanuj odbiorcę",
+  p2pReceiveCodeMode: "Pokaż kod odbioru",
 };
 
 type Dict = typeof pl;
@@ -698,6 +702,10 @@ const en: Dict = {
   p2pJoinOtherTitle: "Want to scan a code from another device instead?",
   p2pCodePlaceholder: "Code, e.g. K7M9P2",
   p2pPrivacyNote: "Internet is only needed to pair the devices - data flows directly between them, encrypted.",
+  p2pHostHintReceiveSet: "Show this QR code or share the 6-character code with the sender. The set will be saved automatically.",
+  p2pShowQrMode: "Show my QR",
+  p2pScanReceiverMode: "Scan receiver",
+  p2pReceiveCodeMode: "Show receive code",
 };
 
 const fr: Dict = {
@@ -1041,6 +1049,10 @@ const fr: Dict = {
   p2pJoinOtherTitle: "Vous voulez plutôt scanner le code d’un autre appareil ?",
   p2pCodePlaceholder: "Code, ex. K7M9P2",
   p2pPrivacyNote: "Internet sert uniquement à appairer les appareils - les données circulent directement entre eux, chiffrées.",
+  p2pHostHintReceiveSet: "Montrez ce QR ou donnez le code à 6 caractères à l’expéditeur. Le jeu sera enregistré automatiquement.",
+  p2pShowQrMode: "Afficher mon QR",
+  p2pScanReceiverMode: "Scanner le destinataire",
+  p2pReceiveCodeMode: "Afficher code de réception",
 };
 
 const de: Dict = {
@@ -1384,6 +1396,10 @@ const de: Dict = {
   p2pJoinOtherTitle: "Lieber einen Code von einem anderen Gerät scannen?",
   p2pCodePlaceholder: "Code, z. B. K7M9P2",
   p2pPrivacyNote: "Internet wird nur zum Koppeln benötigt - die Daten fließen verschlüsselt direkt zwischen den Geräten.",
+  p2pHostHintReceiveSet: "Zeige diesen QR-Code oder teile den 6-stelligen Code mit dem Sender. Das Set wird automatisch gespeichert.",
+  p2pShowQrMode: "Meinen QR zeigen",
+  p2pScanReceiverMode: "Empfänger scannen",
+  p2pReceiveCodeMode: "Empfangscode zeigen",
 };
 
 const es: Dict = {
@@ -1727,6 +1743,10 @@ const es: Dict = {
   p2pJoinOtherTitle: "¿Prefieres escanear el código de otro dispositivo?",
   p2pCodePlaceholder: "Código, p. ej. K7M9P2",
   p2pPrivacyNote: "Internet solo se usa para emparejar los dispositivos: los datos viajan directamente entre ellos, cifrados.",
+  p2pHostHintReceiveSet: "Muestra este QR o comparte el código de 6 caracteres con el emisor. El conjunto se guardará automáticamente.",
+  p2pShowQrMode: "Mostrar mi QR",
+  p2pScanReceiverMode: "Escanear receptor",
+  p2pReceiveCodeMode: "Mostrar código de recepción",
 };
 
 const ko: Dict = {
@@ -2070,6 +2090,10 @@ const ko: Dict = {
   p2pJoinOtherTitle: "다른 기기의 코드를 스캔하시겠어요?",
   p2pCodePlaceholder: "코드, 예: K7M9P2",
   p2pPrivacyNote: "인터넷은 기기 페어링에만 사용되며, 데이터는 암호화되어 기기 간에 직접 전송됩니다.",
+  p2pHostHintReceiveSet: "보내는 사람에게 이 QR 코드나 6자리 코드를 보여주세요. 세트가 자동으로 저장됩니다.",
+  p2pShowQrMode: "내 QR 보기",
+  p2pScanReceiverMode: "받는 기기 스캔",
+  p2pReceiveCodeMode: "수신 코드 보기",
 };
 
 const DICTIONARIES: Record<UiLanguage, Dict> = { pl, en, fr, de, es, ko };

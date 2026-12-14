@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Camera,
   Check,
   Copy,
   Download,
@@ -19,7 +20,10 @@ import {
   buildMultiQrFrames,
   renderCrispQrDataUrl,
 } from '../utils/qrTransfer';
+import { extractP2pCode } from '../utils/peerLink';
 import { P2pHostPanel } from './P2pHostPanel';
+import { P2pJoinModal } from './P2pJoinModal';
+import { QrScannerModal } from './QrScannerModal';
 import { t } from '../i18n/translations';
 
 interface ShareSetModalProps {
@@ -62,6 +66,11 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
   const [qrError, setQrError] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [shareNote, setShareNote] = useState<string>('');
+  const [p2pDirection, setP2pDirection] = useState<'show' | 'scan'>('show');
+  const [receiverCodeInput, setReceiverCodeInput] = useState('');
+  const [receiverCodeErr, setReceiverCodeErr] = useState('');
+  const [scanOpen, setScanOpen] = useState(false);
+  const [sendingToCode, setSendingToCode] = useState<string | null>(null);
 
   const multiQrFrames = useMemo(() => (set ? buildMultiQrFrames(set, 340) : []), [set]);
 
@@ -326,11 +335,83 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
                 gap: 12,
               }}
             >
-              <P2pHostPanel
-                kind="set"
-                uiLanguage={lang}
-                getPayload={() => set}
-              />
+              <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+                <button
+                  type="button"
+                  className={`btn ${p2pDirection === 'show' ? 'btn-primary' : 'btn-secondary'}`}
+                  style={{ flex: 1, fontSize: '0.82rem', padding: '7px 10px' }}
+                  onClick={() => {
+                    setP2pDirection('show');
+                    setReceiverCodeErr('');
+                  }}
+                >
+                  <QrCode size={15} /> {t(lang, 'p2pShowQrMode')}
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${p2pDirection === 'scan' ? 'btn-primary' : 'btn-secondary'}`}
+                  style={{ flex: 1, fontSize: '0.82rem', padding: '7px 10px' }}
+                  onClick={() => setP2pDirection('scan')}
+                >
+                  <Camera size={15} /> {t(lang, 'p2pScanReceiverMode')}
+                </button>
+              </div>
+
+              {p2pDirection === 'show' ? (
+                <P2pHostPanel
+                  kind="set"
+                  uiLanguage={lang}
+                  getPayload={() => set}
+                />
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, width: '100%' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => setScanOpen(true)}
+                  >
+                    <Camera size={16} /> {t(lang, 'scanQrBtn')}
+                  </button>
+
+                  {receiverCodeErr && (
+                    <div className="feedback-banner incorrect" style={{ width: '100%', marginTop: 0 }}>
+                      <span style={{ fontSize: '0.84rem', color: 'var(--error)' }}>{receiverCodeErr}</span>
+                    </div>
+                  )}
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setReceiverCodeErr('');
+                      const code = extractP2pCode(receiverCodeInput);
+                      if (!code) {
+                        setReceiverCodeErr(t(lang, 'qrInvalidCode'));
+                        return;
+                      }
+                      setSendingToCode(code);
+                    }}
+                    style={{ width: '100%', display: 'flex', gap: 6 }}
+                  >
+                    <input
+                      className="field-input"
+                      style={{ fontSize: '0.88rem', padding: '8px 10px', textTransform: 'uppercase', letterSpacing: '0.08em' }}
+                      placeholder={t(lang, 'p2pCodePlaceholder')}
+                      value={receiverCodeInput}
+                      onChange={(e) => {
+                        setReceiverCodeInput(e.target.value);
+                        setReceiverCodeErr('');
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      className="btn btn-primary"
+                      style={{ padding: '8px 14px', fontSize: '0.84rem', flexShrink: 0 }}
+                    >
+                      {t(lang, 'p2pJoinBtn')}
+                    </button>
+                  </form>
+                </div>
+              )}
             </div>
           )}
 
@@ -414,6 +495,43 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
           )}
         </div>
       </div>
+
+      <QrScannerModal
+        isOpen={scanOpen}
+        onClose={() => setScanOpen(false)}
+        uiLanguage={lang}
+        onSetImported={() => {}}
+        onP2pCode={(code) => {
+          setScanOpen(false);
+          setSendingToCode(code);
+        }}
+      />
+
+      <P2pJoinModal
+        code={sendingToCode}
+        onClose={() => setSendingToCode(null)}
+        uiLanguage={lang}
+        getSetToSend={() => set}
+        onSetImported={() => {}}
+        onBuildSyncBundle={() => ({
+          format: 'nauca-sync-v1',
+          exportedAt: new Date().toISOString(),
+          profileName: '',
+          stats: {
+            totalAnswered: 0,
+            totalCorrect: 0,
+            totalTimeMs: 0,
+            setsCompleted: 0,
+            bestMatchTimesMs: {},
+            dailyGoal: 15,
+            activityByDate: {},
+          },
+          sets: [],
+          memory: {},
+          sessions: [],
+        })}
+        onSyncBundleReceived={() => {}}
+      />
     </div>
   );
 };
