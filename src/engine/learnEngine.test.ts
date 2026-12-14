@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractParenthesesHints, parseImportText } from '../utils/textParser';
+import { extractParenthesesHints, parseImportText, splitMeanings } from '../utils/textParser';
 import { validateWrittenAnswer } from '../utils/answerValidator';
 import { detectLanguage } from '../utils/speech';
 import {
@@ -15,6 +15,16 @@ import {
   updateCardMemoryRecord,
 } from '../utils/storage';
 import { assembleQrChunks, buildMultiQrFrames, parseQrChunkFrame } from '../utils/qrTransfer';
+import {
+  compactSdp,
+  decodeSdpToken,
+  encodeSdpToken,
+  expandSdp,
+  isWebRtcAnswerToken,
+  isWebRtcOfferToken,
+  isWebRtcSyncOfferToken,
+} from '../utils/webrtcShare';
+import { buildSyncBundle, mergeSyncBundle, parseSyncJson } from '../utils/sync';
 import {
   createPasswordVerifier,
   decryptJsonWithKey,
@@ -65,24 +75,71 @@ describe('textParser', () => {
       { term: 'cat', definition: 'kot' },
     ]);
   });
+
+  it('handles quoted CSV fields and multi-meaning fallback ordering on import', () => {
+    const csv = '"resilient (adj)","odporny, elastyczny"\n"to foster","wspierać; pielęgnować"';
+    expect(parseImportText(csv, ',', '\n')).toEqual([
+      { term: 'resilient (adj)', definition: 'odporny, elastyczny' },
+      { term: 'to foster', definition: 'wspierać; pielęgnować' },
+    ]);
+
+    const dashWithSemi = 'odporny; elastyczny - resilient';
+    expect(parseImportText(dashWithSemi, '\t', '\n')).toEqual([
+      { term: 'odporny; elastyczny', definition: 'resilient' },
+    ]);
+  });
+
+  it('splits multiple meanings on ; , and / while preserving numeric fractions', () => {
+    expect(splitMeanings('odporny / elastyczny; wytrzymały, silny')).toEqual([
+      'odporny',
+      'elastyczny',
+      'wytrzymały',
+      'silny',
+    ]);
+    expect(splitMeanings('half (1/2) / połowa')).toEqual(['half', 'połowa']);
+    expect(splitMeanings('1/2')).toEqual(['1/2']);
+    expect(splitMeanings('zamek (budowla); zamek (w drzwiach)')).toEqual(['zamek']);
+  });
 });
 
 describe('answerValidator & multiplicity', () => {
   it('strict mode ignores case, punctuation, and parentheses', () => {
-    expect(validateWrittenAnswer('RESILIENT!', 'resilient (przymiotnik)', 'strict').isCorrect).toBe(true);
+    const res = validateWrittenAnswer('RESILIENT!', 'resilient (przymiotnik)', 'strict');
+    expect(res.isCorrect).toBe(true);
+    expect(res.matchQuality).toBe('exact');
     expect(validateWrittenAnswer('resilent', 'resilient (przymiotnik)', 'strict').isCorrect).toBe(false);
   });
 
-  it('moderate mode ignores diacritics and tolerates minor typos', () => {
-    expect(validateWrittenAnswer('spojny', 'spójny', 'moderate').isCorrect).toBe(true);
-    expect(validateWrittenAnswer('nieuniknony', 'nieunikniony', 'moderate').isCorrect).toBe(true);
+  it('moderate mode marks diacritic/typo matches as approximate instead of exact', () => {
+    const exactRes = validateWrittenAnswer('spójny', 'spójny', 'moderate');
+    expect(exactRes.isCorrect).toBe(true);
+    expect(exactRes.matchQuality).toBe('exact');
+
+    const diacriticRes = validateWrittenAnswer('spojny', 'spójny', 'moderate');
+    expect(diacriticRes.isCorrect).toBe(true);
+    expect(diacriticRes.matchQuality).toBe('approximate');
+    expect(diacriticRes.reasonKey).toBe('diacritics');
+
+    const typoRes = validateWrittenAnswer('nieuniknony', 'nieunikniony', 'moderate');
+    expect(typoRes.isCorrect).toBe(true);
+    expect(typoRes.matchQuality).toBe('approximate');
+    expect(typoRes.reasonKey).toBe('typo');
+
     expect(validateWrittenAnswer('zupełnie inne', 'nieunikniony', 'moderate').isCorrect).toBe(false);
   });
 
-  it('respects multipleMeanings toggle', () => {
+  it('respects multipleMeanings toggle and accepts meanings in any order', () => {
     expect(validateWrittenAnswer('odporny', 'odporny; elastyczny', 'strict', true).isCorrect).toBe(true);
     expect(validateWrittenAnswer('odporny', 'odporny; elastyczny', 'strict', false).isCorrect).toBe(false);
     expect(validateWrittenAnswer('odporny elastyczny', 'odporny; elastyczny', 'strict', false).isCorrect).toBe(true);
+
+    const reordered = validateWrittenAnswer('elastyczny, odporny', 'odporny; elastyczny', 'strict', true);
+    expect(reordered.isCorrect).toBe(true);
+    expect(reordered.matchQuality).toBe('exact');
+
+    const slashMeaning = validateWrittenAnswer('elastyczny', 'odporny / elastyczny', 'strict', true);
+    expect(slashMeaning.isCorrect).toBe(true);
+    expect(slashMeaning.matchQuality).toBe('exact');
   });
 });
 
@@ -308,5 +365,113 @@ describe('speech, SRS memory & JSON import', () => {
     expect(restored).not.toBeNull();
     expect(restored?.title).toBe(mockSet.title);
     expect(restored?.cards.length).toBe(mockSet.cards.length);
+  });
+
+  it('compacts verbose WebRTC SDP into small tokens and round-trips cleanly', async () => {
+    const sampleSdp = [
+      'v=0',
+      'o=- 5241439028311989876 2 IN IP4 127.0.0.1',
+      's=-',
+      't=0 0',
+      'a=group:BUNDLE 0',
+      'a=extmap-allow-mixed',
+      'a=msid-semantic: WMS',
+      'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+      'c=IN IP4 0.0.0.0',
+      'a=ice-ufrag:AbCd',
+      'a=ice-pwd:EfGhIjKlMnOpQrStUvWxYz12',
+      'a=ice-options:trickle',
+      'a=fingerprint:sha-256 AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
+      'a=setup:actpass',
+      'a=mid:0',
+      'a=sctp-port:5000',
+      'a=max-message-size:262144',
+      'a=candidate:111 1 udp 2113937151 192.168.1.25 54321 typ host generation 0 ufrag AbCd network-id 1 network-cost 10',
+      'a=candidate:222 1 udp 1677729535 198.51.100.2 54321 typ srflx raddr 192.168.1.25 rport 54321 generation 0 network-id 1',
+      'a=candidate:333 1 udp 2113937151 127.0.0.1 54321 typ host generation 0',
+      '',
+    ].join('\r\n');
+
+    const desc: RTCSessionDescriptionInit = { type: 'offer', sdp: sampleSdp };
+    const compacted = compactSdp(desc);
+    expect(compacted).not.toBeNull();
+    expect(compacted?.c.length).toBe(2); // loopback filtered out
+    const expanded = expandSdp(compacted!);
+    expect(expanded.type).toBe('offer');
+    expect(expanded.sdp).toContain('a=ice-ufrag:AbCd');
+    expect(expanded.sdp).toContain('192.168.1.25 54321 typ host');
+
+    const syncToken = await encodeSdpToken(desc, 'offer', 'sync');
+    expect(syncToken.length).toBeLessThan(650);
+    expect(isWebRtcOfferToken(syncToken)).toBe(true);
+    expect(isWebRtcSyncOfferToken(syncToken)).toBe(true);
+
+    const decoded = await decodeSdpToken(syncToken);
+    expect(decoded.purpose).toBe('sync');
+    expect(decoded.desc.type).toBe('offer');
+    expect(decoded.desc.sdp).toContain('a=fingerprint:sha-256 AA:BB:CC');
+
+    const answerToken = await encodeSdpToken({ type: 'answer', sdp: sampleSdp.replace('actpass', 'active') }, 'answer');
+    expect(isWebRtcAnswerToken(answerToken)).toBe(true);
+  });
+
+  it('merges progress sync bundles without duplicating sets or losing newer memory', () => {
+    const profileA = createDefaultProfile('PC');
+    profileA.stats.totalAnswered = 10;
+    profileA.stats.activityByDate = { '2026-12-13': 10 };
+
+    const profileB = createDefaultProfile('Phone');
+    profileB.stats.totalAnswered = 18;
+    profileB.stats.activityByDate = { '2026-12-13': 12, '2026-12-14': 6 };
+
+    const phoneSetCopy: FlashcardSet = {
+      ...mockSet,
+      id: 'p2p-copy-id',
+      updatedAt: 500,
+      cards: mockSet.cards.map((c, idx) => ({ ...c, id: `phone-c-${idx}` })),
+    };
+    const phoneOnlySet: FlashcardSet = {
+      id: 'phone-only',
+      title: 'Phone Extra',
+      description: 'Extra',
+      createdAt: 100,
+      updatedAt: 100,
+      cards: [
+        { id: 'pe-1', term: 'hola', definition: 'cześć', starred: false },
+        { id: 'pe-2', term: 'adios', definition: 'pa', starred: false },
+      ],
+    };
+
+    const localMem = {
+      [`${mockSet.id}::1`]: updateCardMemoryRecord(undefined, mockSet.id, '1', true, 1000),
+    };
+    const remoteMem = {
+      [`${phoneSetCopy.id}::phone-c-0`]: updateCardMemoryRecord(
+        updateCardMemoryRecord(undefined, phoneSetCopy.id, 'phone-c-0', true, 1000),
+        phoneSetCopy.id,
+        'phone-c-0',
+        true,
+        2000
+      ),
+      [`${phoneOnlySet.id}::pe-1`]: updateCardMemoryRecord(undefined, phoneOnlySet.id, 'pe-1', true, 1500),
+    };
+
+    const incomingBundle = buildSyncBundle(profileB, [phoneSetCopy, phoneOnlySet], remoteMem, []);
+    const parsedBundle = parseSyncJson(JSON.stringify(incomingBundle));
+    expect(parsedBundle).not.toBeNull();
+
+    const merged = mergeSyncBundle(
+      { profile: profileA, sets: [mockSet], memory: localMem, sessions: [] },
+      parsedBundle!
+    );
+
+    // Matched by title+cards instead of duplicating mockSet, plus added phoneOnlySet
+    expect(merged.sets.length).toBe(2);
+    expect(merged.summary.setsAdded).toBe(1);
+    expect(merged.memory[`${mockSet.id}::1`].streak).toBe(2);
+    expect(merged.memory[`${phoneOnlySet.id}::pe-1`].streak).toBe(1);
+    expect(merged.stats.totalAnswered).toBe(18);
+    expect(merged.stats.activityByDate['2026-12-13']).toBe(12);
+    expect(merged.stats.activityByDate['2026-12-14']).toBe(6);
   });
 });

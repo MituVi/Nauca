@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Lock, Upload, UserPlus, X } from 'lucide-react';
+import { Check, Lock, RefreshCw, Upload, UserPlus, X } from 'lucide-react';
 import { CardMemory, FlashcardSet, StudyOptions, UiLanguage } from '../types';
 import { NaucaProfileBackup } from '../utils/storage';
 import { decryptJsonWithKey, deriveProfileKey, verifyPasswordKey } from '../utils/crypto';
@@ -23,6 +23,10 @@ interface ImportProfileSetsModalProps {
     decrypted: DecryptedProfileData,
     key: CryptoKey | null
   ) => void;
+  onMergeIntoCurrentProfile?: (
+    backup: NaucaProfileBackup,
+    decrypted: DecryptedProfileData
+  ) => void;
 }
 
 export const ImportProfileSetsModal: React.FC<ImportProfileSetsModalProps> = ({
@@ -32,6 +36,7 @@ export const ImportProfileSetsModal: React.FC<ImportProfileSetsModalProps> = ({
   uiLanguage,
   onImportSelectedSets,
   onImportAsNewProfile,
+  onMergeIntoCurrentProfile,
 }) => {
   const [password, setPassword] = useState('');
   const [unlockError, setUnlockError] = useState('');
@@ -245,7 +250,19 @@ export const ImportProfileSetsModal: React.FC<ImportProfileSetsModalProps> = ({
         </div>
 
         {(visibleSets.length > 0 || decryptedData) && (
-          <div className="modal-footer">
+          <div className="modal-footer" style={{ flexWrap: 'wrap' }}>
+            {decryptedData && onMergeIntoCurrentProfile && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  onMergeIntoCurrentProfile(backup, decryptedData);
+                  onClose();
+                }}
+              >
+                <RefreshCw size={15} /> {t(lang, 'mergeWithCurrentProfileBtn')}
+              </button>
+            )}
             {decryptedData && (
               <button
                 type="button"

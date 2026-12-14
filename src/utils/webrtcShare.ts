@@ -1,7 +1,7 @@
 import { FlashcardSet } from '../types';
+import { NaucaSyncBundle } from './sync';
 
-function toBase64Url(str: string): string {
-  const bytes = new TextEncoder().encode(str);
+function toBase64UrlBytes(bytes: Uint8Array): string {
   let bin = '';
   for (let i = 0; i < bytes.length; i++) {
     bin += String.fromCharCode(bytes[i]);
@@ -9,7 +9,7 @@ function toBase64Url(str: string): string {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-function fromBase64Url(token: string): string {
+function fromBase64UrlBytes(token: string): Uint8Array {
   const b64 = token.replace(/-/g, '+').replace(/_/g, '/');
   const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
   const bin = atob(b64 + pad);
@@ -17,7 +17,274 @@ function fromBase64Url(token: string): string {
   for (let i = 0; i < bin.length; i++) {
     bytes[i] = bin.charCodeAt(i);
   }
-  return new TextDecoder().decode(bytes);
+  return bytes;
+}
+
+function toBase64Url(str: string): string {
+  return toBase64UrlBytes(new TextEncoder().encode(str));
+}
+
+function fromBase64Url(token: string): string {
+  return new TextDecoder().decode(fromBase64UrlBytes(token));
+}
+
+async function deflateRaw(bytes: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof CompressionStream === 'undefined') return null;
+  try {
+    const copy = new Uint8Array(bytes);
+    const stream = new Blob([copy]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    const buf = await new Response(stream).arrayBuffer();
+    return new Uint8Array(buf);
+  } catch {
+    return null;
+  }
+}
+
+async function inflateRaw(bytes: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof DecompressionStream === 'undefined') return null;
+  try {
+    const copy = new Uint8Array(bytes);
+    const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    const buf = await new Response(stream).arrayBuffer();
+    return new Uint8Array(buf);
+  } catch {
+    return null;
+  }
+}
+
+interface CompactSdp {
+  v: 1;
+  t: 'o' | 'a';
+  u: string;
+  p: string;
+  f: string;
+  fa?: string;
+  s: 'ap' | 'ac' | 'pa';
+  m?: string;
+  sp?: string;
+  ms?: string;
+  c: string[];
+}
+
+function stripCandidateNoise(cand: string): string {
+  return cand.replace(/\s+(?:generation|ufrag|network-id|network-cost)\s+\S+/g, '').trim();
+}
+
+function prioritizeCandidates(rawCandidates: string[], maxCount = 6): string[] {
+  const seen = new Set<string>();
+  const scored: { cand: string; score: number }[] = [];
+
+  for (const raw of rawCandidates) {
+    const clean = stripCandidateNoise(raw);
+    const parts = clean.split(/\s+/);
+    if (parts.length < 8) continue;
+    const transport = (parts[2] || '').toLowerCase();
+    const ip = parts[4] || '';
+    const port = parts[5] || '';
+    const typIdx = parts.indexOf('typ');
+    const typ = typIdx !== -1 ? (parts[typIdx + 1] || '') : '';
+
+    // Deduplicate by transport + ip + port + type
+    const dedupKey = `${transport}|${ip}|${port}|${typ}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+
+    const isIpv4 = /^\d+\.\d+\.\d+\.\d+$/.test(ip);
+    const isMdns = ip.endsWith('.local');
+    const isLoopback = ip === '127.0.0.1' || ip === '::1';
+    if (isLoopback) continue;
+
+    let score = 0;
+    if (transport === 'udp') score += 50;
+    if (typ === 'host' && isIpv4) score += 40;
+    else if (typ === 'srflx') score += 35;
+    else if (typ === 'host' && isMdns) score += 25;
+    else if (typ === 'host') score += 15;
+    else if (typ === 'relay') score += 10;
+
+    scored.push({ cand: clean, score });
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, maxCount).map((x) => x.cand);
+}
+
+export function compactSdp(desc: RTCSessionDescriptionInit): CompactSdp | null {
+  const sdp = desc.sdp;
+  if (!sdp || (desc.type !== 'offer' && desc.type !== 'answer')) return null;
+
+  const lines = sdp.split(/\r?\n/);
+  const mLines = lines.filter((l) => l.startsWith('m='));
+  if (mLines.length !== 1 || !mLines[0].includes('webrtc-datachannel')) return null;
+
+  let ufrag = '';
+  let pwd = '';
+  let fpAlgo = 'sha-256';
+  let fpHex = '';
+  let setup: 'ap' | 'ac' | 'pa' = 'ap';
+  let mid = '0';
+  let sctpPort = '5000';
+  let maxMsgSize = '262144';
+  const rawCandidates: string[] = [];
+
+  for (const line of lines) {
+    if (line.startsWith('a=ice-ufrag:')) {
+      ufrag = line.slice('a=ice-ufrag:'.length).trim();
+    } else if (line.startsWith('a=ice-pwd:')) {
+      pwd = line.slice('a=ice-pwd:'.length).trim();
+    } else if (line.startsWith('a=fingerprint:')) {
+      const rest = line.slice('a=fingerprint:'.length).trim();
+      const spaceIdx = rest.indexOf(' ');
+      if (spaceIdx !== -1) {
+        fpAlgo = rest.slice(0, spaceIdx).trim();
+        fpHex = rest.slice(spaceIdx + 1).replace(/:/g, '').trim();
+      }
+    } else if (line.startsWith('a=setup:')) {
+      const val = line.slice('a=setup:'.length).trim();
+      setup = val === 'active' ? 'ac' : val === 'passive' ? 'pa' : 'ap';
+    } else if (line.startsWith('a=mid:')) {
+      mid = line.slice('a=mid:'.length).trim();
+    } else if (line.startsWith('a=sctp-port:')) {
+      sctpPort = line.slice('a=sctp-port:'.length).trim();
+    } else if (line.startsWith('a=max-message-size:')) {
+      maxMsgSize = line.slice('a=max-message-size:'.length).trim();
+    } else if (line.startsWith('a=candidate:')) {
+      rawCandidates.push(line.slice('a=candidate:'.length).trim());
+    }
+  }
+
+  if (!ufrag || !pwd || !fpHex) return null;
+
+  const out: CompactSdp = {
+    v: 1,
+    t: desc.type === 'offer' ? 'o' : 'a',
+    u: ufrag,
+    p: pwd,
+    f: fpHex,
+    s: setup,
+    c: prioritizeCandidates(rawCandidates, 6),
+  };
+  if (fpAlgo !== 'sha-256') out.fa = fpAlgo;
+  if (mid !== '0') out.m = mid;
+  if (sctpPort !== '5000') out.sp = sctpPort;
+  if (maxMsgSize !== '262144') out.ms = maxMsgSize;
+  return out;
+}
+
+export function expandSdp(compact: CompactSdp): RTCSessionDescriptionInit {
+  const mid = compact.m || '0';
+  const setupFull =
+    compact.s === 'ac' ? 'active' : compact.s === 'pa' ? 'passive' : 'actpass';
+  const fpFormatted = compact.f.match(/.{1,2}/g)?.join(':') ?? compact.f;
+
+  const lines = [
+    'v=0',
+    'o=- 0 2 IN IP4 127.0.0.1',
+    's=-',
+    't=0 0',
+    `a=group:BUNDLE ${mid}`,
+    'a=extmap-allow-mixed',
+    'a=msid-semantic: WMS',
+    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+    'c=IN IP4 0.0.0.0',
+    `a=ice-ufrag:${compact.u}`,
+    `a=ice-pwd:${compact.p}`,
+    'a=ice-options:trickle',
+    `a=fingerprint:${compact.fa || 'sha-256'} ${fpFormatted}`,
+    `a=setup:${setupFull}`,
+    `a=mid:${mid}`,
+    `a=sctp-port:${compact.sp || '5000'}`,
+    `a=max-message-size:${compact.ms || '262144'}`,
+    ...compact.c.map((cand) => `a=candidate:${cand}`),
+  ];
+
+  return {
+    type: compact.t === 'o' ? 'offer' : 'answer',
+    sdp: `${lines.join('\r\n')}\r\n`,
+  };
+}
+
+export type WebRtcPurpose = 'set' | 'sync';
+
+export async function encodeSdpToken(
+  desc: RTCSessionDescriptionInit,
+  role: 'offer' | 'answer',
+  purpose: WebRtcPurpose = 'set'
+): Promise<string> {
+  const compact = compactSdp(desc);
+  const rawPayload = compact ? JSON.stringify(compact) : JSON.stringify(desc);
+  const bytes = new TextEncoder().encode(rawPayload);
+  const compressed = await deflateRaw(bytes);
+
+  const prefixBase =
+    role === 'offer'
+      ? purpose === 'sync'
+        ? 'NRTC_SO'
+        : 'NRTC_O'
+      : 'NRTC_A';
+
+  if (compressed && compressed.length < bytes.length) {
+    return `${prefixBase}Z|${toBase64UrlBytes(compressed)}`;
+  }
+  if (compact) {
+    return `${prefixBase}C|${toBase64Url(rawPayload)}`;
+  }
+  return `${prefixBase}|${toBase64Url(rawPayload)}`;
+}
+
+export async function decodeSdpToken(rawToken: string): Promise<{
+  desc: RTCSessionDescriptionInit;
+  purpose: WebRtcPurpose;
+}> {
+  const trimmed = rawToken.trim();
+  const pipeIdx = trimmed.indexOf('|');
+  const prefix = pipeIdx !== -1 ? trimmed.slice(0, pipeIdx) : '';
+  const body = pipeIdx !== -1 ? trimmed.slice(pipeIdx + 1) : trimmed;
+
+  const purpose: WebRtcPurpose = prefix.startsWith('NRTC_SO') ? 'sync' : 'set';
+
+  let jsonStr: string;
+  if (prefix.endsWith('Z')) {
+    const inflated = await inflateRaw(fromBase64UrlBytes(body));
+    if (!inflated) {
+      throw new Error('Could not decompress WebRTC token');
+    }
+    jsonStr = new TextDecoder().decode(inflated);
+  } else {
+    jsonStr = fromBase64Url(body);
+  }
+
+  const parsed = JSON.parse(jsonStr) as CompactSdp | RTCSessionDescriptionInit;
+  if ('v' in parsed && parsed.v === 1 && ('t' in parsed)) {
+    return { desc: expandSdp(parsed), purpose };
+  }
+  return { desc: parsed as RTCSessionDescriptionInit, purpose };
+}
+
+export function isWebRtcOfferToken(raw: string): boolean {
+  const t = raw.trim();
+  return (
+    t.startsWith('NRTC_O|') ||
+    t.startsWith('NRTC_OC|') ||
+    t.startsWith('NRTC_OZ|') ||
+    t.startsWith('NRTC_SO|') ||
+    t.startsWith('NRTC_SOC|') ||
+    t.startsWith('NRTC_SOZ|')
+  );
+}
+
+export function isWebRtcSyncOfferToken(raw: string): boolean {
+  const t = raw.trim();
+  return (
+    t.startsWith('NRTC_SO|') ||
+    t.startsWith('NRTC_SOC|') ||
+    t.startsWith('NRTC_SOZ|')
+  );
+}
+
+export function isWebRtcAnswerToken(raw: string): boolean {
+  const t = raw.trim();
+  return t.startsWith('NRTC_A|') || t.startsWith('NRTC_AC|') || t.startsWith('NRTC_AZ|');
 }
 
 function waitForIceGathering(pc: RTCPeerConnection, timeoutMs = 1500): Promise<void> {
@@ -39,6 +306,14 @@ function waitForIceGathering(pc: RTCPeerConnection, timeoutMs = 1500): Promise<v
   });
 }
 
+function sendChunked(channel: RTCDataChannel, payload: string): void {
+  const chunkSize = 16000;
+  for (let i = 0; i < payload.length; i += chunkSize) {
+    channel.send(payload.slice(i, i + chunkSize));
+  }
+  channel.send('__NAUCA_EOF__');
+}
+
 export interface WebRtcSenderSession {
   offerToken: string;
   acceptAnswer: (answerToken: string) => Promise<void>;
@@ -56,13 +331,7 @@ export async function createWebRtcSender(
   const channel = pc.createDataChannel('nauca-p2p');
   channel.onopen = () => {
     onStatus('connected');
-    const json = JSON.stringify(set);
-    // Send in 16KB chunks over RTCDataChannel
-    const chunkSize = 16000;
-    for (let i = 0; i < json.length; i += chunkSize) {
-      channel.send(json.slice(i, i + chunkSize));
-    }
-    channel.send('__NAUCA_EOF__');
+    sendChunked(channel, JSON.stringify(set));
     onStatus('sent');
   };
 
@@ -72,14 +341,15 @@ export async function createWebRtcSender(
   await pc.setLocalDescription(offer);
   await waitForIceGathering(pc);
 
-  const localSdp = JSON.stringify(pc.localDescription);
-  const offerToken = `NRTC_O|${toBase64Url(localSdp)}`;
+  if (!pc.localDescription) {
+    throw new Error('Missing local WebRTC description');
+  }
+  const offerToken = await encodeSdpToken(pc.localDescription, 'offer', 'set');
 
   return {
     offerToken,
     acceptAnswer: async (rawAnswer: string) => {
-      const token = rawAnswer.startsWith('NRTC_A|') ? rawAnswer.slice('NRTC_A|'.length) : rawAnswer;
-      const desc = JSON.parse(fromBase64Url(token)) as RTCSessionDescriptionInit;
+      const { desc } = await decodeSdpToken(rawAnswer);
       await pc.setRemoteDescription(desc);
     },
     close: () => {
@@ -103,8 +373,7 @@ export async function createWebRtcReceiver(
   onReceiveSet: (set: FlashcardSet) => void,
   onError: () => void
 ): Promise<WebRtcReceiverSession> {
-  const token = rawOffer.startsWith('NRTC_O|') ? rawOffer.slice('NRTC_O|'.length) : rawOffer;
-  const offerDesc = JSON.parse(fromBase64Url(token)) as RTCSessionDescriptionInit;
+  const { desc: offerDesc } = await decodeSdpToken(rawOffer);
 
   const pc = new RTCPeerConnection({
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
@@ -144,7 +413,138 @@ export async function createWebRtcReceiver(
   await pc.setLocalDescription(answer);
   await waitForIceGathering(pc);
 
-  const answerToken = `NRTC_A|${toBase64Url(JSON.stringify(pc.localDescription))}`;
+  if (!pc.localDescription) {
+    throw new Error('Missing local WebRTC answer');
+  }
+  const answerToken = await encodeSdpToken(pc.localDescription, 'answer', 'set');
+
+  return {
+    answerToken,
+    close: () => {
+      try {
+        pc.close();
+      } catch {
+        // Ignore
+      }
+    },
+  };
+}
+
+// =========================================================================
+// Bidirectional WebRTC Progress Sync
+// =========================================================================
+
+export async function createWebRtcSyncInitiator(
+  localBundle: NaucaSyncBundle,
+  onStatus: (status: 'waiting' | 'connected' | 'synced' | 'error') => void,
+  onReceiveRemoteBundle: (remote: NaucaSyncBundle) => void
+): Promise<WebRtcSenderSession> {
+  const pc = new RTCPeerConnection({
+    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+  });
+
+  const channel = pc.createDataChannel('nauca-sync-p2p');
+  let buffer = '';
+
+  channel.onopen = () => {
+    onStatus('connected');
+    sendChunked(channel, JSON.stringify(localBundle));
+  };
+
+  channel.onmessage = (msg) => {
+    const text = String(msg.data ?? '');
+    if (text === '__NAUCA_EOF__') {
+      try {
+        const parsed = JSON.parse(buffer) as NaucaSyncBundle;
+        buffer = '';
+        if (parsed && parsed.format === 'nauca-sync-v1' && Array.isArray(parsed.sets)) {
+          onReceiveRemoteBundle(parsed);
+          onStatus('synced');
+        } else {
+          onStatus('error');
+        }
+      } catch {
+        onStatus('error');
+      }
+      return;
+    }
+    buffer += text;
+  };
+
+  channel.onerror = () => onStatus('error');
+
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  await waitForIceGathering(pc);
+
+  if (!pc.localDescription) {
+    throw new Error('Missing local WebRTC sync offer');
+  }
+  const offerToken = await encodeSdpToken(pc.localDescription, 'offer', 'sync');
+
+  return {
+    offerToken,
+    acceptAnswer: async (rawAnswer: string) => {
+      const { desc } = await decodeSdpToken(rawAnswer);
+      await pc.setRemoteDescription(desc);
+    },
+    close: () => {
+      try {
+        channel.close();
+        pc.close();
+      } catch {
+        // Ignore
+      }
+    },
+  };
+}
+
+export async function createWebRtcSyncResponder(
+  rawOffer: string,
+  localBundle: NaucaSyncBundle,
+  onReceiveRemoteBundle: (remote: NaucaSyncBundle) => void,
+  onError: () => void
+): Promise<WebRtcReceiverSession> {
+  const { desc: offerDesc } = await decodeSdpToken(rawOffer);
+
+  const pc = new RTCPeerConnection({
+    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+  });
+
+  let buffer = '';
+  pc.ondatachannel = (event) => {
+    const ch = event.channel;
+    ch.onmessage = (msg) => {
+      const text = String(msg.data ?? '');
+      if (text === '__NAUCA_EOF__') {
+        try {
+          const parsed = JSON.parse(buffer) as NaucaSyncBundle;
+          buffer = '';
+          if (parsed && parsed.format === 'nauca-sync-v1' && Array.isArray(parsed.sets)) {
+            sendChunked(ch, JSON.stringify(localBundle));
+            onReceiveRemoteBundle(parsed);
+          } else {
+            onError();
+          }
+        } catch {
+          onError();
+        }
+        return;
+      }
+      buffer += text;
+    };
+    ch.onerror = () => onError();
+  };
+
+  await pc.setRemoteDescription(offerDesc);
+  const answer = await pc.createAnswer();
+  await pc.setLocalDescription(answer);
+  await waitForIceGathering(pc);
+
+  if (!pc.localDescription) {
+    throw new Error('Missing local WebRTC sync answer');
+  }
+  const answerToken = await encodeSdpToken(pc.localDescription, 'answer', 'sync');
 
   return {
     answerToken,

@@ -68,6 +68,8 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
   const senderRef = useRef<WebRtcSenderSession | null>(null);
   const [p2pStatus, setP2pStatus] = useState<'idle' | 'waiting' | 'connected' | 'sent' | 'error'>('idle');
   const [p2pOfferQr, setP2pOfferQr] = useState<string>('');
+  const [p2pOfferToken, setP2pOfferToken] = useState<string>('');
+  const [p2pOfferCopied, setP2pOfferCopied] = useState(false);
   const [p2pAnswerScanOpen, setP2pAnswerScanOpen] = useState(false);
   const [p2pAnswerPaste, setP2pAnswerPaste] = useState('');
 
@@ -144,8 +146,8 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
 
     QRCode.toDataURL(activeQrContent, {
       errorCorrectionLevel: useAnimatedQr ? 'M' : 'L',
-      width: 240,
-      margin: 2,
+      width: 340,
+      margin: 3,
       color: { dark: '#0a092d', light: '#ffffff' },
     })
       .then((url) => {
@@ -173,6 +175,8 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
       senderRef.current = null;
       setP2pStatus('idle');
       setP2pOfferQr('');
+      setP2pOfferToken('');
+      setP2pOfferCopied(false);
       return;
     }
 
@@ -187,10 +191,11 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
           return;
         }
         senderRef.current = session;
+        setP2pOfferToken(session.offerToken);
         const url = await QRCode.toDataURL(session.offerToken, {
           errorCorrectionLevel: 'L',
-          width: 230,
-          margin: 2,
+          width: 360,
+          margin: 3,
           color: { dark: '#0a092d', light: '#ffffff' },
         });
         if (!cancelled) setP2pOfferQr(url);
@@ -322,11 +327,13 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
                   <span style={{ fontSize: '0.84rem', color: 'var(--error)' }}>{qrError}</span>
                 </div>
               ) : qrDataUrl ? (
-                <img
-                  src={qrDataUrl}
-                  alt="QR"
-                  style={{ width: 220, height: 220, borderRadius: 12, background: '#fff', padding: 8 }}
-                />
+                <div style={{ background: '#fff', padding: 10, borderRadius: 14, width: '100%', maxWidth: 300 }}>
+                  <img
+                    src={qrDataUrl}
+                    alt="QR"
+                    style={{ width: '100%', height: 'auto', display: 'block', imageRendering: 'pixelated' }}
+                  />
+                </div>
               ) : null}
 
               {useAnimatedQr ? (
@@ -406,12 +413,53 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
               ) : (
                 <>
                   {p2pOfferQr && (
-                    <img
-                      src={p2pOfferQr}
-                      alt="WebRTC Offer QR"
-                      style={{ width: 215, height: 215, borderRadius: 12, background: '#fff', padding: 8 }}
-                    />
+                    <div style={{ background: '#fff', padding: 12, borderRadius: 14, width: '100%', maxWidth: 330 }}>
+                      <img
+                        src={p2pOfferQr}
+                        alt="WebRTC Offer QR"
+                        style={{ width: '100%', height: 'auto', display: 'block', imageRendering: 'pixelated' }}
+                      />
+                    </div>
                   )}
+
+                  {p2pOfferToken && (
+                    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, textAlign: 'left' }}>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                        {t(lang, 'p2pOrCopyOfferText')}
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <input
+                          readOnly
+                          className="field-input"
+                          style={{ fontSize: '0.78rem', padding: '7px 10px' }}
+                          value={p2pOfferToken}
+                          onFocus={(e) => e.currentTarget.select()}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ flexShrink: 0, padding: '7px 12px', fontSize: '0.8rem' }}
+                          onClick={async () => {
+                            const ok = await copyTextReliable(p2pOfferToken);
+                            if (ok) {
+                              setP2pOfferCopied(true);
+                              setTimeout(() => setP2pOfferCopied(false), 1800);
+                            }
+                          }}
+                        >
+                          {p2pOfferCopied ? <Check size={14} color="var(--success)" /> : <Copy size={14} />}
+                          {p2pOfferCopied ? t(lang, 'copied') : t(lang, 'copyCodeBtn')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {p2pStatus === 'error' && (
+                    <div className="feedback-banner incorrect" style={{ width: '100%', marginTop: 0 }}>
+                      <span style={{ fontSize: '0.84rem', color: 'var(--error)' }}>{t(lang, 'p2pConnectionError')}</span>
+                    </div>
+                  )}
+
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -424,7 +472,7 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
                     <input
                       className="field-input"
                       style={{ fontSize: '0.8rem', padding: '7px 10px' }}
-                      placeholder="NRTC_A|..."
+                      placeholder="NRTC_AZ|... / NRTC_A|..."
                       value={p2pAnswerPaste}
                       onChange={(e) => setP2pAnswerPaste(e.target.value)}
                     />

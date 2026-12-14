@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Award,
@@ -76,10 +77,13 @@ export const StudyView: React.FC<StudyViewProps> = ({
   const [feedback, setFeedback] = useState<{
     submitted: boolean;
     isCorrect: boolean;
+    isApproximate: boolean;
     message?: string;
+    detailReason?: string;
     requiresRetype: boolean;
     retypeCompleted: boolean;
   } | null>(null);
+  const [retypeError, setRetypeError] = useState(false);
   const [shake, setShake] = useState(false);
 
   const writtenRef = useRef<HTMLInputElement>(null);
@@ -110,6 +114,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
     setRetypeInput('');
     setIsFlipped(false);
     setFeedback(null);
+    setRetypeError(false);
     setShake(false);
     questionStartRef.current = Date.now();
 
@@ -182,6 +187,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
     setFeedback({
       submitted: true,
       isCorrect,
+      isApproximate: false,
       message: isCorrect ? t(lang, 'correctFeedback') : t(lang, 'incorrectFeedback'),
       requiresRetype: false,
       retypeCompleted: true,
@@ -208,16 +214,29 @@ export const StudyView: React.FC<StudyViewProps> = ({
     if (!result.isCorrect) triggerShake();
 
     const needsRetype = !result.isCorrect && options.retypeOnMistake;
+    const isApprox = result.isCorrect && result.matchQuality === 'approximate';
+    const approxReasonMap: Record<string, string> = {
+      diacritics: t(lang, 'approxReasonDiacritics'),
+      typo: t(lang, 'approxReasonTypo'),
+      partial: t(lang, 'approxReasonPartial'),
+      loose: t(lang, 'approxReasonLoose'),
+      keywords: t(lang, 'approxReasonKeywords'),
+    };
 
     setFeedback({
       submitted: true,
       isCorrect: result.isCorrect,
+      isApproximate: isApprox,
       message: result.isCorrect
-        ? t(lang, 'correctFeedback')
+        ? isApprox
+          ? t(lang, 'approximateFeedback')
+          : t(lang, 'correctFeedback')
         : t(lang, 'incorrectFeedback'),
+      detailReason: isApprox && result.reasonKey ? approxReasonMap[result.reasonKey] : undefined,
       requiresRetype: needsRetype,
       retypeCompleted: !needsRetype,
     });
+    setRetypeError(false);
 
     speakAnswerIfAuto();
 
@@ -234,16 +253,29 @@ export const StudyView: React.FC<StudyViewProps> = ({
 
   const handleRetypeChange = (val: string) => {
     setRetypeInput(val);
-    if (!currentQuestion || !feedback?.requiresRetype) return;
+    if (retypeError) setRetypeError(false);
+  };
+
+  const handleRetypeSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!currentQuestion || !feedback?.requiresRetype || feedback.retypeCompleted) return;
     const check = validateWrittenAnswer(
-      val,
+      retypeInput,
       currentQuestion.expectedAnswer,
       options.gradingStrictness === 'loose' ? 'moderate' : options.gradingStrictness,
       options.multipleMeanings
     );
     if (check.isCorrect) {
+      setRetypeError(false);
       if (options.soundEffects) playCorrectSound();
       setFeedback((prev) => (prev ? { ...prev, retypeCompleted: true } : prev));
+      retypeRef.current?.blur();
+    } else {
+      setRetypeError(true);
+      if (options.soundEffects) playIncorrectSound();
+      triggerShake();
+      retypeRef.current?.focus();
     }
   };
 
@@ -279,7 +311,7 @@ export const StudyView: React.FC<StudyViewProps> = ({
 
       if (feedback?.submitted) {
         if (
-          (e.key === 'Enter' || e.key === 'ArrowRight') &&
+          (e.key === 'Enter' || (!isTyping && e.key === 'ArrowRight')) &&
           (!feedback.requiresRetype || feedback.retypeCompleted)
         ) {
           e.preventDefault();
@@ -475,7 +507,9 @@ export const StudyView: React.FC<StudyViewProps> = ({
               className={`study-card animate-in ${shake ? 'animate-shake' : ''} ${
                 feedback?.submitted
                   ? feedback.isCorrect
-                    ? 'state-correct'
+                    ? feedback.isApproximate
+                      ? 'state-approximate'
+                      : 'state-correct'
                     : 'state-incorrect'
                   : ''
               }`}
@@ -653,7 +687,13 @@ export const StudyView: React.FC<StudyViewProps> = ({
                     ref={writtenRef}
                     type="text"
                     className={`written-input ${
-                      feedback?.submitted ? (feedback.isCorrect ? 'correct' : 'incorrect') : ''
+                      feedback?.submitted
+                        ? feedback.isCorrect
+                          ? feedback.isApproximate
+                            ? 'approximate'
+                            : 'correct'
+                          : 'incorrect'
+                        : ''
                     }`}
                     placeholder={t(lang, 'typeAnswerPlaceholder')}
                     value={writtenInput}
@@ -816,21 +856,47 @@ export const StudyView: React.FC<StudyViewProps> = ({
 
               {/* Feedback Banner */}
               {feedback?.submitted && (
-                <div className={`feedback-banner ${feedback.isCorrect ? 'correct' : 'incorrect'} animate-in`}>
+                <div
+                  className={`feedback-banner ${
+                    feedback.isCorrect
+                      ? feedback.isApproximate
+                        ? 'approximate'
+                        : 'correct'
+                      : 'incorrect'
+                  } animate-in`}
+                >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       {feedback.isCorrect ? (
-                        <CheckCircle2 size={22} color="var(--success)" />
+                        feedback.isApproximate ? (
+                          <AlertTriangle size={22} color="var(--warning)" />
+                        ) : (
+                          <CheckCircle2 size={22} color="var(--success)" />
+                        )
                       ) : (
                         <XCircle size={22} color="var(--error)" />
                       )}
                       <div>
-                        <div style={{ fontWeight: 700, color: feedback.isCorrect ? 'var(--success)' : 'var(--error)' }}>
+                        <div
+                          style={{
+                            fontWeight: 700,
+                            color: feedback.isCorrect
+                              ? feedback.isApproximate
+                                ? 'var(--warning)'
+                                : 'var(--success)'
+                              : 'var(--error)',
+                          }}
+                        >
                           {feedback.message}
                         </div>
+                        {feedback.detailReason && (
+                          <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                            {feedback.detailReason}
+                          </div>
+                        )}
                         <div style={{ fontSize: '0.92rem', marginTop: 4, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           <span>
-                            {feedback.isCorrect
+                            {feedback.isCorrect && !feedback.isApproximate
                               ? `${t(lang, 'answerLabel')}: `
                               : `${t(lang, 'correctAnswerLabel')}: `}
                             <strong>{currentQuestion.expectedAnswer}</strong>
@@ -876,19 +942,33 @@ export const StudyView: React.FC<StudyViewProps> = ({
                   </div>
 
                   {feedback.requiresRetype && !feedback.retypeCompleted && (
-                    <div style={{ marginTop: 8 }}>
+                    <form onSubmit={handleRetypeSubmit} style={{ marginTop: 8 }}>
                       <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--warning)', marginBottom: 6 }}>
                         {t(lang, 'retypePrompt', { answer: currentQuestion.expectedCleanAnswer })}
                       </div>
-                      <input
-                        ref={retypeRef}
-                        type="text"
-                        className="written-input"
-                        placeholder={currentQuestion.expectedCleanAnswer}
-                        value={retypeInput}
-                        onChange={(e) => handleRetypeChange(e.target.value)}
-                      />
-                    </div>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <input
+                          ref={retypeRef}
+                          type="text"
+                          className={`written-input ${retypeError ? 'incorrect' : ''}`}
+                          style={{ flex: 1, minWidth: 200 }}
+                          placeholder={currentQuestion.expectedCleanAnswer}
+                          value={retypeInput}
+                          onChange={(e) => handleRetypeChange(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'ArrowRight') e.stopPropagation();
+                          }}
+                        />
+                        <button type="submit" className="btn btn-primary" style={{ flexShrink: 0 }}>
+                          {t(lang, 'checkAnswer')}
+                        </button>
+                      </div>
+                      {retypeError && (
+                        <div style={{ fontSize: '0.8rem', color: 'var(--error)', marginTop: 6, fontWeight: 600 }}>
+                          {t(lang, 'retypeMismatchHint')}
+                        </div>
+                      )}
+                    </form>
                   )}
                 </div>
               )}

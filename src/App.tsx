@@ -16,6 +16,7 @@ import {
   Moon,
   Plus,
   QrCode,
+  RefreshCw,
   RotateCcw,
   Settings,
   Share2,
@@ -82,6 +83,16 @@ import {
   verifyPasswordKey,
 } from './utils/crypto';
 import { parseImportText } from './utils/textParser';
+import {
+  applyMergedSessions,
+  buildSyncBundle,
+  collectSavedSessionsForProfile,
+  mergeSyncBundle,
+  NaucaSyncBundle,
+  parseSyncJson,
+  profileBackupToSyncBundle,
+  SyncMergeSummary,
+} from './utils/sync';
 import { StudyView } from './components/StudyView';
 import { MatchGameView } from './components/MatchGameView';
 import { SetDetailView } from './components/SetDetailView';
@@ -92,6 +103,7 @@ import { ProfileModal } from './components/ProfileModal';
 import { ShareSetModal } from './components/ShareSetModal';
 import { ImportProfileSetsModal } from './components/ImportProfileSetsModal';
 import { QrScannerModal } from './components/QrScannerModal';
+import { SyncModal } from './components/SyncModal';
 import { t, UI_LANGUAGE_OPTIONS } from './i18n/translations';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -152,6 +164,7 @@ export function App() {
   const [pasteCodeInput, setPasteCodeInput] = useState('');
   const [pasteError, setPasteError] = useState('');
   const [qrScannerOpen, setQrScannerOpen] = useState(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
 
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const dragDepthRef = useRef(0);
@@ -309,8 +322,43 @@ export function App() {
     );
   };
 
+  const buildLocalSyncBundle = (): NaucaSyncBundle => {
+    const localSessions = collectSavedSessionsForProfile(activeProfile.id, sets);
+    return buildSyncBundle(activeProfile, sets, memory, localSessions);
+  };
+
+  const handleMergeSyncBundle = (incoming: NaucaSyncBundle): SyncMergeSummary => {
+    const localSessions = collectSavedSessionsForProfile(activeProfile.id, sets);
+    const merged = mergeSyncBundle(
+      { profile: activeProfile, sets, memory, sessions: localSessions },
+      incoming
+    );
+    setSets(merged.sets);
+    setMemory(merged.memory);
+    setProfiles((prev) =>
+      prev.map((p) => (p.id === activeProfile.id ? { ...p, stats: merged.stats } : p))
+    );
+    applyMergedSessions(activeProfile.id, merged.sessions);
+    setImportNotice(
+      t(lang, 'syncSuccessSummary', {
+        added: merged.summary.setsAdded,
+        updated: merged.summary.setsUpdated,
+        cards: merged.summary.cardsAdded,
+        memory: merged.summary.memoryUpdated,
+        sessions: merged.summary.sessionsUpdated,
+      })
+    );
+    return merged.summary;
+  };
+
   const processImportedJsonText = async (text: string, directProfileRestore = false) => {
     try {
+      const syncBundle = parseSyncJson(text);
+      if (syncBundle && !isLocked) {
+        handleMergeSyncBundle(syncBundle);
+        return;
+      }
+
       const result = parseImportedProfileOrSets(text);
       if (result.kind === 'profile') {
         const { backup } = result;
@@ -861,6 +909,14 @@ export function App() {
       onImportAsNewProfile={(backup, decrypted, key) => {
         restoreProfileFromBackup(backup, decrypted, key);
       }}
+      onMergeIntoCurrentProfile={
+        !isLocked
+          ? (backup, decrypted) => {
+              const bundle = profileBackupToSyncBundle(backup, decrypted);
+              if (bundle) handleMergeSyncBundle(bundle);
+            }
+          : undefined
+      }
     />
   );
 
@@ -1182,9 +1238,7 @@ export function App() {
                     installPrompt.prompt().catch(() => {});
                     setInstallPrompt(null);
                   } else {
-                    setImportNotice(
-                      'PWA: Android Chrome (⋮ -> Zainstaluj / Dodaj do ekranu głównego) • iOS Safari (Udostępnij -> Do ekranu początkowego) • Desktop (ikona instalacji w pasku adresu).'
-                    );
+                    setImportNotice(t(lang, 'pwaInstallHelp'));
                   }
                 }}
               >
@@ -1411,6 +1465,13 @@ export function App() {
             <button
               type="button"
               className="btn btn-secondary"
+              onClick={() => setSyncModalOpen(true)}
+            >
+              <RefreshCw size={15} /> {t(lang, 'syncProgressBtn')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
               onClick={() => jsonInputRef.current?.click()}
             >
               <Upload size={15} /> {t(lang, 'importProfileOrSetsJson')}
@@ -1627,6 +1688,7 @@ export function App() {
         onRemovePassword={handleRemovePassword}
         onLockProfile={handleLockProfile}
         onExportActiveProfile={handleExportActiveProfile}
+        onOpenSync={() => setSyncModalOpen(true)}
         onImportProfileFile={(raw) => processImportedJsonText(raw, true)}
         onCopyPublicSet={handleCopyPublicSet}
       />
@@ -1653,6 +1715,20 @@ export function App() {
             })
           );
         }}
+        onBuildSyncBundle={buildLocalSyncBundle}
+        onSyncBundleReceived={(remoteBundle) => {
+          handleMergeSyncBundle(remoteBundle);
+        }}
+      />
+
+      <SyncModal
+        isOpen={syncModalOpen}
+        onClose={() => setSyncModalOpen(false)}
+        uiLanguage={lang}
+        profileName={activeProfile.name}
+        onBuildLocalBundle={buildLocalSyncBundle}
+        onMergeIncomingBundle={handleMergeSyncBundle}
+        onEncryptedProfileBackupDetected={(raw) => processImportedJsonText(raw, false)}
       />
 
       {pasteModalOpen && (

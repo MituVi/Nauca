@@ -398,6 +398,7 @@ export const SetManagerModal: React.FC<SetManagerModalProps> = ({
                     <option value="\t">{t(lang, 'sepTab')}</option>
                     <option value=" - ">{t(lang, 'sepDash')}</option>
                     <option value=";">{t(lang, 'sepSemi')}</option>
+                    <option value=",">{t(lang, 'sepComma')}</option>
                     <option value=":">{t(lang, 'sepColon')}</option>
                   </select>
                 </label>

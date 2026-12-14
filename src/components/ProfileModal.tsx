@@ -6,6 +6,7 @@ import {
   Edit3,
   FolderPlus,
   Lock,
+  RefreshCw,
   Trash2,
   Unlock,
   Upload,
@@ -32,6 +33,7 @@ interface ProfileModalProps {
   onRemovePassword: () => Promise<void>;
   onLockProfile: () => void;
   onExportActiveProfile: () => void;
+  onOpenSync?: () => void;
   onImportProfileFile: (rawJson: string) => void;
   onCopyPublicSet: (ownerName: string, set: FlashcardSet) => void;
 }
@@ -51,6 +53,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onRemovePassword,
   onLockProfile,
   onExportActiveProfile,
+  onOpenSync,
   onImportProfileFile,
   onCopyPublicSet,
 }) => {
@@ -127,6 +130,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {onOpenSync && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ padding: '6px 10px', fontSize: '0.82rem' }}
+                      onClick={() => {
+                        onClose();
+                        onOpenSync();
+                      }}
+                    >
+                      <RefreshCw size={14} /> {t(lang, 'syncProgressBtn')}
+                    </button>
+                  )}
                   <button type="button" className="btn btn-secondary" style={{ padding: '6px 10px', fontSize: '0.82rem' }} onClick={onExportActiveProfile}>
                     <Download size={14} /> {t(lang, 'exportProfileJson')}
                   </button>
