@@ -272,6 +272,33 @@ export function App() {
         );
       }
 
+      const syncCode = searchParams.get('sync');
+      if (syncCode) {
+        try {
+          const localBundle = buildLocalSyncBundle();
+          const resp = await fetch(`/api/p2p/${encodeURIComponent(syncCode)}/join`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ bundle: localBundle }),
+          });
+          if (resp.ok) {
+            const data = (await resp.json()) as { bundle?: NaucaSyncBundle };
+            if (data?.bundle && data.bundle.format === 'nauca-sync-v1') {
+              handleMergeSyncBundle(data.bundle);
+            }
+          }
+        } catch {
+          // Ignore network errors
+        }
+        searchParams.delete('sync');
+        const nextSearch = searchParams.toString();
+        window.history.replaceState(
+          null,
+          '',
+          window.location.pathname + (nextSearch ? `?${nextSearch}` : '') + window.location.hash
+        );
+      }
+
       const hash = window.location.hash;
       if (hash.startsWith('#share=')) {
         const payload = hash.slice('#share='.length);

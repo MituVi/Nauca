@@ -325,6 +325,12 @@ const pl = {
   p2pQrSingleMode: 'Pojedynczy QR',
   p2pQrSmallAnimMode: 'Małe kody QR ({count} kl.)',
   p2pConnectingStatus: 'Łączenie P2P i przygotowywanie transferu...',
+  syncLanHostDesc: '1 skanowanie telefonem (zwykłym aparatem lub w aplikacji) albo wpisz 6-znakowy kod na drugim urządzeniu w "Połącz z kodem". Postępy zsynchronizują się automatycznie w obie strony!',
+  syncLanWaiting: 'Oczekiwanie na połączenie drugiego urządzenia...',
+  syncJoinCodePlaceholder: 'Wpisz 6-znakowy kod (np. K7M9P2) lub token...',
+  p2pRoomNotFound: 'Nie znaleziono pokoju synchronizacji lub kod wygasł.',
+  qrOfferInAnswerScannerErr: 'To jest kod oferty z 1. urządzenia. Na 2. urządzeniu użyj „Skanuj QR” na ekranie głównym lub „Połącz z kodem”.',
+  p2pStep2Hint: 'Krok 2 (gdy odbiorca zeskanował kod powyżej): wklej lub zeskanuj jego kod odpowiedzi.',
 };
 
 type Dict = typeof pl;
@@ -642,6 +648,12 @@ const en: Dict = {
   p2pQrSingleMode: 'Single QR',
   p2pQrSmallAnimMode: 'Small QR codes ({count} fr.)',
   p2pConnectingStatus: 'Establishing P2P connection...',
+  syncLanHostDesc: 'Scan once with your phone camera (or inside the app), or enter this 6-character code on another device under "Join with code". Progress syncs automatically in both directions!',
+  syncLanWaiting: 'Waiting for the second device to connect...',
+  syncJoinCodePlaceholder: 'Enter 6-char code (e.g. K7M9P2) or token...',
+  p2pRoomNotFound: 'Sync room not found or expired.',
+  qrOfferInAnswerScannerErr: 'This is an Offer QR from device 1. On device 2, use "Scan QR" on the home screen or "Join with code".',
+  p2pStep2Hint: 'Step 2 (after receiver scanned the code above): paste or scan their answer code.',
 };
 
 const fr: Dict = {
@@ -957,6 +969,12 @@ const fr: Dict = {
   p2pQrSingleMode: 'QR unique',
   p2pQrSmallAnimMode: 'Petits QR ({count} im.)',
   p2pConnectingStatus: 'Connexion P2P en cours...',
+  syncLanHostDesc: '1 seul scan avec votre téléphone (appareil photo ou dans l’app), ou saisissez ce code à 6 caractères sur l’autre appareil. Les progrès se synchronisent dans les deux sens !',
+  syncLanWaiting: 'En attente du second appareil...',
+  syncJoinCodePlaceholder: 'Code à 6 caractères (ex. K7M9P2) ou jeton...',
+  p2pRoomNotFound: 'Session de synchronisation introuvable ou expirée.',
+  qrOfferInAnswerScannerErr: 'Ceci est le code d’offre de l’appareil 1. Utilisez « Scanner QR » sur l’écran principal de l’appareil 2.',
+  p2pStep2Hint: 'Étape 2 (une fois l’offre scannée) : collez ou scannez le code réponse du destinataire.',
 };
 
 const de: Dict = {
@@ -1272,6 +1290,12 @@ const de: Dict = {
   p2pQrSingleMode: 'Einzelner QR',
   p2pQrSmallAnimMode: 'Kleine QR-Codes ({count} Bilder)',
   p2pConnectingStatus: 'P2P-Verbindung wird hergestellt...',
+  syncLanHostDesc: '1× mit dem Smartphone scannen (normale Kamera oder App) oder diesen 6-stelligen Code auf dem anderen Gerät eingeben. Fortschritte werden automatisch in beide Richtungen synchronisiert!',
+  syncLanWaiting: 'Warte auf Verbindung des zweiten Geräts...',
+  syncJoinCodePlaceholder: '6-stelliger Code (z. B. K7M9P2) oder Token...',
+  p2pRoomNotFound: 'Sync-Raum nicht gefunden oder abgelaufen.',
+  qrOfferInAnswerScannerErr: 'Das ist ein Angebots-QR von Gerät 1. Nutze auf Gerät 2 "QR scannen" auf dem Startbildschirm oder "Mit Code verbinden".',
+  p2pStep2Hint: 'Schritt 2 (nachdem der Empfänger gescannt hat): Antwortcode hier einfügen oder scannen.',
 };
 
 const es: Dict = {
@@ -1587,6 +1611,12 @@ const es: Dict = {
   p2pQrSingleMode: 'QR único',
   p2pQrSmallAnimMode: 'QR pequeños ({count} cuadros)',
   p2pConnectingStatus: 'Estableciendo conexión P2P...',
+  syncLanHostDesc: '1 solo escaneo con el móvil (cámara normal o en la app), o escribe este código de 6 caracteres en el otro dispositivo. ¡El progreso se sincroniza en ambos sentidos!',
+  syncLanWaiting: 'Esperando conexión del segundo dispositivo...',
+  syncJoinCodePlaceholder: 'Código de 6 caracteres (ej. K7M9P2) o token...',
+  p2pRoomNotFound: 'Sala de sincronización no encontrada o expirada.',
+  qrOfferInAnswerScannerErr: 'Este es el código de oferta del dispositivo 1. En el dispositivo 2 usa "Escanear QR" o "Unirse con código".',
+  p2pStep2Hint: 'Paso 2 (tras escanear la oferta): pega o escanea aquí el código de respuesta.',
 };
 
 const ko: Dict = {
@@ -1902,6 +1932,12 @@ const ko: Dict = {
   p2pQrSingleMode: '단일 QR',
   p2pQrSmallAnimMode: '작은 QR 코드 ({count}프레임)',
   p2pConnectingStatus: 'P2P 연결을 설정하는 중...',
+  syncLanHostDesc: '휴대폰 카메라(또는 앱 내 스캐너)로 1번만 스캔하거나 다른 기기에서 6자리 코드를 입력하세요. 양쪽 진도가 자동으로 동기화됩니다!',
+  syncLanWaiting: '두 번째 기기의 연결을 기다리는 중...',
+  syncJoinCodePlaceholder: '6자리 코드(예: K7M9P2) 또는 토큰 입력...',
+  p2pRoomNotFound: '동기화 방을 찾을 수 없거나 만료되었습니다.',
+  qrOfferInAnswerScannerErr: '첫 번째 기기의 연결 코드입니다. 두 번째 기기의 홈 화면에서 "QR 스캔" 또는 "코드로 연결"을 사용하세요.',
+  p2pStep2Hint: '2단계(수신자가 위 코드를 스캔한 후): 수신자의 응답 코드를 붙여넣거나 스캔하세요.',
 };
 
 const DICTIONARIES: Record<UiLanguage, Dict> = { pl, en, fr, de, es, ko };

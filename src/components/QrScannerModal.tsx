@@ -133,7 +133,11 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         if (assembled) {
           const ok = await handleDecodedString(assembled);
           if (!ok) {
-            setCameraError(t(uiLanguage, 'qrInvalidCode'));
+            setCameraError(
+              expectAnswerOnly && isWebRtcOfferToken(assembled)
+                ? t(uiLanguage, 'qrOfferInAnswerScannerErr')
+                : t(uiLanguage, 'qrInvalidCode')
+            );
           }
           return ok;
         }
@@ -150,7 +154,46 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         onClose();
         return true;
       }
+      if (isWebRtcOfferToken(raw)) {
+        setCameraError(t(uiLanguage, 'qrOfferInAnswerScannerErr'));
+      }
       return false;
+    }
+
+    // 0b. 1-scan LAN sync URL (?sync=CODE) or 6-char room code
+    const syncParamMatch = raw.match(/[?&]sync=([A-Za-z0-9]{4,12})/);
+    const directRoomMatch = raw.match(/^[A-HJ-NP-Z2-9]{6}$/i);
+    const lanSyncCode = syncParamMatch?.[1] ?? (directRoomMatch ? raw.toUpperCase() : null);
+    if (lanSyncCode && onBuildSyncBundle && onSyncBundleReceived && !p2pWaitingRef.current) {
+      stopCamera();
+      p2pWaitingRef.current = true;
+      setP2pConnecting(true);
+      setManualError('');
+      try {
+        const localBundle = onBuildSyncBundle();
+        const resp = await fetch(`/api/p2p/${encodeURIComponent(lanSyncCode)}/join`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bundle: localBundle }),
+        });
+        if (resp.ok) {
+          const data = (await resp.json()) as { bundle?: NaucaSyncBundle };
+          if (data?.bundle && data.bundle.format === 'nauca-sync-v1') {
+            onSyncBundleReceived(data.bundle);
+            onClose();
+            return true;
+          }
+        }
+        setCameraError(t(uiLanguage, 'p2pRoomNotFound'));
+        p2pWaitingRef.current = false;
+        setP2pConnecting(false);
+        return false;
+      } catch {
+        setCameraError(t(uiLanguage, 'p2pConnectionError'));
+        p2pWaitingRef.current = false;
+        setP2pConnecting(false);
+        return false;
+      }
     }
 
     // 1. Multi-part animated set QR

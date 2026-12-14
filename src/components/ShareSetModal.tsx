@@ -551,34 +551,49 @@ export const ShareSetModal: React.FC<ShareSetModalProps> = ({
                     </div>
                   )}
 
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => setP2pAnswerScanOpen(true)}
+                  <div
+                    style={{
+                      width: '100%',
+                      paddingTop: 10,
+                      borderTop: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
                   >
-                    <Camera size={16} /> {t(lang, 'p2pScanAnswerBtn')}
-                  </button>
-
-                  <div style={{ width: '100%', display: 'flex', gap: 6 }}>
-                    <input
-                      className="field-input"
-                      style={{ fontSize: '0.8rem', padding: '7px 10px' }}
-                      placeholder="NRTC_AZ|... / NRTC_A|..."
-                      value={p2pAnswerPaste}
-                      onChange={(e) => setP2pAnswerPaste(e.target.value)}
-                    />
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                      {t(lang, 'p2pStep2Hint')}
+                    </div>
                     <button
                       type="button"
                       className="btn btn-secondary"
-                      style={{ padding: '7px 12px', fontSize: '0.8rem' }}
-                      onClick={() => {
-                        if (p2pAnswerPaste.trim()) {
-                          senderRef.current?.acceptAnswer(p2pAnswerPaste.trim()).catch(() => setP2pStatus('error'));
-                        }
-                      }}
+                      onClick={() => setP2pAnswerScanOpen(true)}
                     >
-                      OK
+                      <Camera size={16} /> {t(lang, 'p2pScanAnswerBtn')}
                     </button>
+
+                    <div style={{ width: '100%', display: 'flex', gap: 6 }}>
+                      <input
+                        className="field-input"
+                        style={{ fontSize: '0.8rem', padding: '7px 10px' }}
+                        placeholder="NRTC_A4:... / NRTC_A|..."
+                        value={p2pAnswerPaste}
+                        onChange={(e) => setP2pAnswerPaste(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ padding: '7px 12px', fontSize: '0.8rem' }}
+                        onClick={() => {
+                          if (p2pAnswerPaste.trim()) {
+                            senderRef.current?.acceptAnswer(p2pAnswerPaste.trim()).catch(() => setP2pStatus('error'));
+                          }
+                        }}
+                      >
+                        OK
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
